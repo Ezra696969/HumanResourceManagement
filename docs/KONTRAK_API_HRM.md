@@ -60,7 +60,7 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
 | **Semua Mitra** | `GET /api/v1/external/employees/{employee_code}` | Mengecek profil, `cost_center`, keaktifan, dan validitas K3 1 karyawan (`EMP-xxx`). |
 | **SCM / CRM** | `POST /api/v1/external/manpower-requests` | Mengirim permintaan penambahan tenaga kerja (`headcount`, `estimated_salary`, `cost_center`/`department_code`, `period`). |
 | **SCM / CRM** | `GET /api/v1/external/manpower-requests` | Melihat status permintaan tenaga kerja, `cost_center`, `period`, dan status persetujuan anggaran. |
-| **Keuangan (Kel. 2)** | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Hanya token OAuth client `kel2_keuangan` (klien lain → `403 FORBIDDEN`). Callback **boundary `PaymentStatus`** (`UNPAID` \| `PAID`) dengan `Idempotency-Key` deterministik per peristiwa. Nilai selain `PAID` hanya dicatat dan tidak mengembalikan status `SENT_TO_FINANCE`/`POSTED` ke `FINAL`. Slip gaji baru terbuka jika `PaymentStatus = PAID`. |
+| **Keuangan (Kel. 2)** | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Hanya token OAuth client `kel2_keuangan` (klien lain → `403 FORBIDDEN`). Skema menerima `payment_status` (atau alias `status`) `UNPAID` \| `PAID` \| `FAILED` \| `REJECTED`; Keuangan mengirim `UNPAID`/`PAID`, dan hanya `PAID` yang mengubah batch menjadi `PAID`. Wajib `Idempotency-Key` deterministik per peristiwa. Slip gaji baru terbuka jika `PaymentStatus = PAID`. |
 | **Semua Mitra** | `GET /api/v1/external/logs/summary` | Ringkasan log audit integrasi `INBOUND`/`OUTBOUND`. |
 
 ### Contoh Payload `POST /api/v1/external/manpower-requests` (dari SCM/CRM)
