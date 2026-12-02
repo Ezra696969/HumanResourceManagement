@@ -125,7 +125,6 @@ DEFAULT_PARTNERS = [
             "check_payroll_status": "/v1/payroll-accruals/{run_id}",
             "check_recruitment_budget": "/v1/budget-reservations",
             "check_budget_remaining": "/v1/budgets/{cost_center}/remaining",
-            "budget_report": "/v1/reports/budget",
         }),
         "field_mapping_json": json.dumps({
             "batch_code_field": "payroll_run_id",
