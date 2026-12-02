@@ -341,6 +341,11 @@ def external_payment_callback(
     partner: dict[str, Any] = Depends(get_current_partner),
 ) -> dict[str, Any]:
     """[Untuk Keuangan Kel. 2] Callback pembaruan PaymentStatus payroll (UNPAID/PAID/FAILED) dengan Idempotency-Key."""
+    if partner.get("client_id") != "kel2_keuangan":
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "FORBIDDEN", "message": "Callback payroll hanya menerima klien kel2_keuangan."},
+        )
     try:
         effective_status = payload.resolved_status()
     except ValueError as exc:

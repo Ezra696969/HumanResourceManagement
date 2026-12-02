@@ -523,6 +523,17 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         assert cb_paid.status_code == 200
         assert cb_paid.json()["status"] == "PAID"
 
+        tok_crm = hrm_client.post(
+            "/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}
+        ).json()["access_token"]
+        cb_wrong = hrm_client.post(
+            "/api/v1/external/payroll/PAY-2026-11/payment-callback",
+            headers={"Authorization": f"Bearer {tok_crm}", "Idempotency-Key": "pay-cb-crm-1"},
+            json={"payment_status": "PAID", "finance_ref": "FIN-X", "note": "klien salah"},
+        )
+        assert cb_wrong.status_code == 403
+        assert cb_wrong.json()["error"]["code"] == "FORBIDDEN"
+
         slip_ok = hrm_client.get(f"/api/v1/payroll/payslip/{first_item_id}")
         assert slip_ok.status_code == 200
         assert slip_ok.json()["batch_status"] == "PAID"
