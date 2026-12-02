@@ -60,7 +60,7 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
 | **Semua Mitra** | `GET /api/v1/external/employees/{employee_code}` | Mengecek profil, `cost_center`, keaktifan, dan validitas K3 1 karyawan (`EMP-xxx`). |
 | **SCM / CRM** | `POST /api/v1/external/manpower-requests` | Mengirim permintaan penambahan tenaga kerja (`headcount`, `estimated_salary`, `cost_center`/`department_code`, `period`). |
 | **SCM / CRM** | `GET /api/v1/external/manpower-requests` | Melihat status permintaan tenaga kerja, `cost_center`, `period`, dan status persetujuan anggaran. |
-| **Keuangan (Kel. 2)** | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Callback **boundary `PaymentStatus`** (`UNPAID` \| `PAID` \| `FAILED`) dengan `Idempotency-Key` deterministik. `FAILED` **tidak** mengembalikan status `SENT_TO_FINANCE`/`POSTED` ke `FINAL`. Slip gaji baru terbuka jika `PaymentStatus = PAID`. |
+| **Keuangan (Kel. 2)** | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Hanya token OAuth client `kel2_keuangan` (klien lain → `403 FORBIDDEN`). Callback **boundary `PaymentStatus`** (`UNPAID` \| `PAID`) dengan `Idempotency-Key` deterministik per peristiwa. Nilai selain `PAID` hanya dicatat dan tidak mengembalikan status `SENT_TO_FINANCE`/`POSTED` ke `FINAL`. Slip gaji baru terbuka jika `PaymentStatus = PAID`. |
 | **Semua Mitra** | `GET /api/v1/external/logs/summary` | Ringkasan log audit integrasi `INBOUND`/`OUTBOUND`. |
 
 ### Contoh Payload `POST /api/v1/external/manpower-requests` (dari SCM/CRM)
@@ -78,7 +78,7 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
 ```
 
 ### Contoh Payload `POST /api/v1/external/payroll/PAY-2026-11/payment-callback` (dari Keuangan)
-Header: `Idempotency-Key: payroll-accrual:PAY-2026-11:2026-11`
+Header: `Idempotency-Key: payroll-payment:{payment_id}` (key asli peristiwa; retry memakai key yang sama)
 ```json
 {
   "payment_status": "PAID",
@@ -99,8 +99,8 @@ HRM sebagai pemilik master **Cost Center** (`CC-100` s.d. `CC-500`) mengirimkan 
 1. **`POST /v1/budget-reservations`** *(Header `Idempotency-Key: budget-reservation:{manpower_request_id}`)*  
    Mengajukan **`BudgetReservation`** (`manpower_request_id`, `cost_center`, `period`, `headcount`, `estimated_salary_minor`, `amount_minor`, `currency: "IDR"`).  
    Keuangan merespons **`APPROVED`**, **`PENDING_APPROVAL`** (> Rp 100.000.000), atau **`REJECTED`**, serta menolak **`422 BUDGET_INSUFFICIENT`** tanpa reservasi sebagian jika melebihi sisa anggaran. Reservasi dilepas tepat satu kali saat `PayrollAccrual` diposting.
-2. **`GET /v1/budgets/{cost_center}/remaining`** *(dan **`GET /v1/reports/budget`**)*  
-   Memeriksa sisa anggaran per `cost_center` dan `period` sebelum pengajuan reservasi anggaran rekrutmen.
+2. **`GET /v1/budgets/{cost_center}/remaining`**  
+   Memeriksa sisa anggaran per `cost_center` dan `period` sebelum pengajuan reservasi anggaran rekrutmen. `GET /v1/reports/budget` bukan konsumen HRM (dipakai SCM).
 3. **`POST /v1/payroll-accruals`** *(Header `Idempotency-Key: payroll-accrual:{payroll_run_id}:{period}`)*  
    Mengirim **`PayrollAccrual`** per periode (`payroll_run_id` = `run_id` = `batch_code` sebagai nilai bisnis yang sama) beserta array **`lines`** per karyawan lengkap dengan **`cost_center`**, komponen gaji/lembur/komisi, PPh 21, BPJS, potongan Alpha, rekening, dan **`currency: "IDR"`**. Total seluruh baris wajib sama persis dengan total batch; selisih ditolak **`422 PAYROLL_TOTAL_MISMATCH`**. Status di Keuangan diposting menjadi **`POSTED`**.
 4. **`GET /v1/payroll-accruals/{run_id}`**  
