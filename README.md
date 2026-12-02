@@ -61,6 +61,22 @@ Saat kelompok lain sudah memiliki aplikasi sendiri (misalnya via `ngrok` atau ho
 
 ---
 
+## API
+
+Kontrak lengkap ada di `docs/KONTRAK_API_HRM.md`; kontrak lintas divisi di `../proposal-divisi/API-CONTRACT.md`. Endpoint eksternal memakai Bearer dari `POST /oauth/token`.
+
+Disediakan untuk mitra:
+
+| Pemanggil | Endpoint | Fungsi |
+|---|---|---|
+| CRM, SCM | `GET /api/v1/external/employees?role=&status=&k3_valid=` | Staf aktif + `cost_center` + status K3 |
+| CRM, SCM | `GET /api/v1/external/employees/{employee_code}` | Profil satu karyawan |
+| CRM, SCM | `POST`, `GET /api/v1/external/manpower-requests` | Ajukan dan baca status permintaan SDM |
+| Keuangan | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Callback `UNPAID`/`PAID`; hanya client `kel2_keuangan`, key `payroll-payment:{payment_id}` |
+| semua | `GET /api/v1/external/logs/summary`, `GET /health` | Audit log integrasi, health |
+
+Dipanggil HRM ke modul lain: Keuangan (`POST /v1/budget-reservations`, `GET /v1/budgets/{cost_center}/remaining`, `POST /v1/payroll-accruals`, `GET /v1/payroll-accruals/{run_id}`), CRM (`GET /v1/sales/komisi`), SCM (`GET /v1/operasional/lembur`).
+
 ## Menjalankan Automated Tests
 
 ```bash
