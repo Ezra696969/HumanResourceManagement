@@ -127,6 +127,37 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     assert mr.json()["request_code"].startswith("MR-2026-")
 
 
+def test_manpower_request_idempotency(hrm_client: TestClient):
+    tok = hrm_client.post("/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm"})
+    assert tok.status_code == 200
+    headers = {"Authorization": f"Bearer {tok.json()['access_token']}", "Idempotency-Key": "test-manpower-idem"}
+    body = {
+        "requester_system": "SCM",
+        "position_title": "Staff Gudang Idempoten",
+        "headcount": 2,
+        "estimated_salary": 7000000,
+        "period": "2026-11",
+        "reason": "Uji idempotensi manpower",
+    }
+
+    first = hrm_client.post("/api/v1/external/manpower-requests", headers=headers, json=body)
+    second = hrm_client.post("/api/v1/external/manpower-requests", headers=headers, json=body)
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["request_code"] == second.json()["request_code"]
+
+    items = hrm_client.get("/api/v1/external/manpower-requests", headers=headers).json()["items"]
+    assert sum(1 for it in items if it["position_title"] == "Staff Gudang Idempoten") == 1
+
+    conflict = hrm_client.post(
+        "/api/v1/external/manpower-requests",
+        headers=headers,
+        json={**body, "headcount": 3},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+
 def test_employee_leave_and_auto_onboarding(hrm_client: TestClient):
     # Tambah pelamar & HIRED -> otomatis membuat karyawan baru
     mrs = hrm_client.get("/api/v1/manpower-requests").json()

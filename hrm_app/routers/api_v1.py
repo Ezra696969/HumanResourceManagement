@@ -250,9 +250,51 @@ def external_create_manpower_request(
     request: Request,
     partner: dict[str, Any] = Depends(get_current_partner),
 ) -> dict[str, Any]:
-    """[Untuk SCM Kel. 8 / CRM Kel. 7] Mengajukan permintaan penambahan tenaga kerja ke HRM."""
+    """[Untuk SCM Kel. 8 / CRM Kel. 7] Mengajukan permintaan penambahan tenaga kerja ke HRM dengan Idempotency-Key."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    idem_key = request.headers.get("Idempotency-Key", "").strip()
+    path_str = str(request.url.path)
+    canon = {
+        "requester_system": payload.requester_system,
+        "department_id": payload.department_id,
+        "department_code": payload.department_code,
+        "cost_center": payload.cost_center,
+        "position_title": payload.position_title,
+        "headcount": payload.headcount,
+        "estimated_salary": payload.estimated_salary,
+        "period": payload.period,
+        "reason": payload.reason,
+    }
+    payload_hash = hashlib.sha256(json.dumps(canon, sort_keys=True).encode("utf-8")).hexdigest()
+
     with db_session() as conn:
+        if idem_key:
+            rec = conn.execute(
+                "SELECT * FROM idempotency_records WHERE idempotency_key = ?",
+                (idem_key,),
+            ).fetchone()
+            if rec:
+                if rec["payload_hash"] == payload_hash:
+                    cached = json.loads(rec["response_json"])
+                    record_integration_log(
+                        "INBOUND", partner["client_id"], "POST", path_str, 201, 1,
+                        f"posisi={payload.position_title}, idempotency_replay={idem_key}",
+                        f"Idempotent replay -> {cached.get('request_code')}", True,
+                    )
+                    return cached
+                record_integration_log(
+                    "INBOUND", partner["client_id"], "POST", path_str, 409, 1,
+                    f"posisi={payload.position_title}, idem={idem_key}",
+                    "409 Idempotency conflict: payload berbeda", False,
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "IDEMPOTENCY_CONFLICT",
+                        "message": "Idempotency-Key sudah digunakan dengan payload berbeda.",
+                    },
+                )
+
         dept_id = payload.department_id
         if not dept_id and payload.cost_center:
             drow = conn.execute(
@@ -291,20 +333,29 @@ def external_create_manpower_request(
             ),
         )
         new_id = int(cur.lastrowid)
+        response_body = {
+            "id": new_id,
+            "request_code": req_code,
+            "cost_center": dept_info["cost_center"],
+            "period": payload.period,
+            "status": "OPEN",
+            "message": "Permintaan SDM berhasil dicatat di HRM.",
+        }
+        if idem_key:
+            conn.execute(
+                """
+                INSERT INTO idempotency_records (idempotency_key, endpoint, payload_hash, status_code, response_json, created_at)
+                VALUES (?, ?, ?, 201, ?, ?)
+                """,
+                (idem_key, path_str, payload_hash, json.dumps(response_body, ensure_ascii=False), _utc_iso_now()),
+            )
 
     record_integration_log(
         "INBOUND", partner["client_id"], "POST", str(request.url.path), 201, 2,
         f"posisi={payload.position_title}, qty={payload.headcount}, cc={dept_info['cost_center']}",
         f"Manpower request {req_code} dibuat", True,
     )
-    return {
-        "id": new_id,
-        "request_code": req_code,
-        "cost_center": dept_info["cost_center"],
-        "period": payload.period,
-        "status": "OPEN",
-        "message": "Permintaan SDM berhasil dicatat di HRM.",
-    }
+    return response_body
 
 
 @router.get("/api/v1/external/manpower-requests", tags=["External Integration API (Mitra)"])
