@@ -388,7 +388,9 @@ def get_budget_report(period: str = "2026-11", _=auth_dep):
     }
 
 
-# Alias kompatibilitas endpoint lama
+# Alias kompatibilitas endpoint lama (mock saja).
+# Produksi memakai path kanonik: POST /v1/payroll-accruals, GET /v1/payroll-accruals/{run_id},
+# POST /v1/budget-reservations. Jangan hapus agar skrip/demo lama tetap jalan.
 @app.post("/v1/payroll/disbursement")
 def receive_payroll_legacy(payload: PayrollAccrualIn, request: Request, _=auth_dep):
     return _handle_payroll_accrual(payload, request)
