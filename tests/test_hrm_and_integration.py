@@ -78,6 +78,22 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
         },
     )
     assert upd.status_code == 200
+    upd_scm = hrm_client.put(
+        "/api/v1/integration/partners/scm",
+        json={
+            "base_url": "http://127.0.0.1:5003",
+            "auth_type": scm["auth_type"],
+            "token_endpoint": scm["token_endpoint"],
+            "client_id": scm["client_id"],
+            "client_secret": scm["client_secret"],
+            "api_key_header": scm["api_key_header"],
+            "api_key_value": scm["api_key_value"],
+            "endpoints": scm["endpoints"],
+            "field_mapping": scm["field_mapping"],
+            "is_active": True,
+        },
+    )
+    assert upd_scm.status_code == 200
 
     # Switch ke manufaktur dan telekomunikasi
     for theme, expected_name in (
@@ -94,6 +110,8 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
     assert crm_after["base_url"] == "https://crm-custom.ngrok-free.app"
 
 
+    scm_after = next(p for p in partners_after if p["partner_key"] == "scm")
+    assert scm_after["base_url"] == "http://127.0.0.1:9001"  # default lama :5003 dimigrasi seed
 def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     # Tanpa token -> 401
     assert hrm_client.get("/api/v1/external/employees").status_code == 401

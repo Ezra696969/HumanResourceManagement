@@ -359,6 +359,12 @@ def seed_database(
                     ),
                 )
 
+        # Migrasi default lama: partner SCM yang masih menunjuk mock SCM :5003 dialihkan ke SCM asli :9001.
+        conn.execute(
+            "UPDATE integration_partners SET base_url = 'http://127.0.0.1:9001'"
+            " WHERE partner_key = 'scm' AND base_url = 'http://127.0.0.1:5003'"
+        )
+
         # Seed inbound API clients jika belum ada
         existing_clients = conn.execute("SELECT COUNT(*) FROM api_clients").fetchone()[0]
         if existing_clients == 0:
