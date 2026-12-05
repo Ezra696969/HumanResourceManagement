@@ -60,6 +60,8 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
     # Ubah URL CRM dulu
     partners = hrm_client.get("/api/v1/integration/partners").json()
     crm = next(p for p in partners if p["partner_key"] == "crm")
+    scm = next(p for p in partners if p["partner_key"] == "scm")
+    assert scm["base_url"] == "http://127.0.0.1:9001"  # SCM asli (Kel. 8) di port 9001, bukan mock SCM :5003
     upd = hrm_client.put(
         "/api/v1/integration/partners/crm",
         json={
