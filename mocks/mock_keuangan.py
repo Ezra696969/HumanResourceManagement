@@ -17,8 +17,8 @@ from mocks.common_mock import call_hrm_endpoint, create_mock_app, get_root_prefi
 app, auth_dep = create_mock_app(
     service_name="Sistem Keuangan (Mock Kel. 2)",
     group_label="Kelompok 2",
-    expected_client_id="hrm_kel12",
-    expected_client_secret="rahasia-hrm-ke-keuangan",
+    expected_client_id="hrm-kel12",
+    expected_client_secret="demo",
 )
 
 AUTO_APPROVE_LIMIT_MINOR = 100_000_000

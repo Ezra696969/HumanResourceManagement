@@ -162,8 +162,19 @@ def health_check() -> dict[str, Any]:
 
 
 @router.post("/oauth/token", tags=["System & Auth"])
-def create_oauth_token(payload: TokenRequest) -> dict[str, Any]:
-    """Menerbitkan Bearer access_token bagi sistem mitra (Keuangan, CRM, SCM)."""
+async def create_oauth_token(request: Request) -> dict[str, Any]:
+    """Menerbitkan Bearer access_token bagi sistem mitra (Keuangan, CRM, SCM).
+    Menerima JSON maupun form-encoded (CRM mengirim client_credentials sebagai form)."""
+    ctype = request.headers.get("content-type", "")
+    try:
+        if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
+            form = await request.form()
+            payload = TokenRequest(client_id=str(form.get("client_id") or ""),
+                                   client_secret=str(form.get("client_secret") or ""))
+        else:
+            payload = TokenRequest(**await request.json())
+    except Exception:
+        payload = TokenRequest(client_id="", client_secret="")
     return issue_access_token(payload.client_id, payload.client_secret)
 
 

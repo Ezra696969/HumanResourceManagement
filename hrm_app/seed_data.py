@@ -115,8 +115,8 @@ DEFAULT_PARTNERS = [
         "base_url": "http://127.0.0.1:5001",
         "auth_type": "OAUTH_BEARER",
         "token_endpoint": "/oauth/token",
-        "client_id": "hrm_kel12",
-        "client_secret": "rahasia-hrm-ke-keuangan",
+        "client_id": "hrm-kel12",
+        "client_secret": "demo",
         "api_key_header": "X-API-Key",
         "api_key_value": "",
         "endpoints_json": json.dumps({
@@ -363,6 +363,10 @@ def seed_database(
         conn.execute(
             "UPDATE integration_partners SET base_url = 'http://127.0.0.1:9001'"
             " WHERE partner_key = 'scm' AND base_url = 'http://127.0.0.1:5003'"
+        )
+        conn.execute(
+            "UPDATE integration_partners SET client_id = 'hrm-kel12', client_secret = 'demo'"
+            " WHERE partner_key = 'keuangan' AND client_id = 'hrm_kel12'"
         )
 
         # Seed inbound API clients jika belum ada
