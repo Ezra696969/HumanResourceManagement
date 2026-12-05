@@ -42,6 +42,8 @@ def reset_mock_state() -> None:
         "CC-300": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
         "CC-400": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
         "CC-500": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "WH-01": {"allocated_minor": 300_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "PRD-01": {"allocated_minor": 200_000_000, "reserved_minor": 0, "spent_minor": 0},
     })
 
 
@@ -341,6 +343,11 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
     }
     _store_idempotency(idem_key, p_hash, 200, body)
     return body
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "OK", "service": "Sistem Keuangan (Mock Kel. 2)", "mock": True}
 
 
 @app.post("/v1/payroll-accruals")

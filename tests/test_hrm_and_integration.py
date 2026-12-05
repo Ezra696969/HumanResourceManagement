@@ -573,3 +573,91 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         s_fin.should_exit = True
         s_crm.should_exit = True
         s_scm.should_exit = True
+
+
+def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_client: TestClient):
+    from mocks.mock_keuangan import PAYROLL_DISBURSEMENTS
+
+    p_fin, p_crm, p_scm = _free_port(), _free_port(), _free_port()
+    s_fin = _start_uvicorn_bg(fin_app, p_fin)
+    s_crm = _start_uvicorn_bg(crm_app, p_crm)
+    s_scm = _start_uvicorn_bg(scm_app, p_scm)
+    try:
+        sw = hrm_client.post("/api/v1/system/switch-theme", json={"theme_key": "manufaktur", "preserve_partners": True})
+        assert sw.status_code == 200
+
+        cc_map = {
+            "CC-100": "WH-01",
+            "CC-200": "PRD-01",
+            "CC-300": "WH-01",
+            "CC-400": "WH-01",
+            "CC-500": "WH-01",
+        }
+        partners = {p["partner_key"]: p for p in hrm_client.get("/api/v1/integration/partners").json()}
+        for key, port in (("keuangan", p_fin), ("crm", p_crm), ("scm", p_scm)):
+            p = partners[key]
+            eps = dict(p["endpoints"])
+            fmap = dict(p["field_mapping"])
+            if key == "keuangan":
+                eps["health"] = "/healthz"
+                fmap["cost_center_map"] = cc_map
+            r = hrm_client.put(
+                f"/api/v1/integration/partners/{key}",
+                json={
+                    "base_url": f"http://127.0.0.1:{port}",
+                    "auth_type": p["auth_type"],
+                    "token_endpoint": p["token_endpoint"],
+                    "client_id": p["client_id"],
+                    "client_secret": p["client_secret"],
+                    "api_key_header": p["api_key_header"],
+                    "api_key_value": p["api_key_value"],
+                    "endpoints": eps,
+                    "field_mapping": fmap,
+                    "is_active": True,
+                },
+            )
+            assert r.status_code == 200
+
+        # 1. /healthz OK
+        hc = hrm_client.post("/api/v1/integration/partners/keuangan/health")
+        assert hc.status_code == 200
+        assert hc.json()["status"] == "ONLINE"
+
+        # 2. cost_center_map pada BudgetRemaining & BudgetReservation (CC-300 -> WH-01)
+        rem = hrm_client.get("/api/v1/budgets/CC-300/remaining?period=2026-11")
+        assert rem.status_code == 200
+        assert rem.json()["cost_center"] == "WH-01"
+        assert rem.json()["remaining_minor"] == 300_000_000
+
+        mrs = hrm_client.get("/api/v1/manpower-requests").json()
+        mr1 = next(m for m in mrs if m["request_code"] == "MR-2026-001")
+        res_bgt = hrm_client.post(f"/api/v1/manpower-requests/{mr1['id']}/check-budget")
+        assert res_bgt.status_code == 200
+        assert res_bgt.json()["finance_budget_status"] == "APPROVED"
+        assert res_bgt.json()["detail"]["cost_center"] == "WH-01"
+
+        # 3. Payroll accrual dengan karyawan ALPHA (EMP-007): HRM lokal simpan absent_deduction > 0,
+        # namun payload ke Keuangan mengirim absent_deduction_minor == 0 dan gross == net + tax + bpjs
+        gen = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": True})
+        assert gen.status_code == 200
+        local_emp7 = next(i for i in gen.json()["payroll_run"]["items"] if i["employee_code"] == "EMP-007")
+        assert local_emp7["absent_deduction"] > 0
+
+        sub = hrm_client.post("/api/v1/payroll/2026-11/submit-finance")
+        assert sub.status_code == 200
+        posted = PAYROLL_DISBURSEMENTS["PAY-2026-11"]
+        sent_lines = posted["rincian"]
+        assert len(sent_lines) >= 8
+        assert all(line["absent_deduction_minor"] == 0 for line in sent_lines)
+        assert all(
+            line["gross_salary_minor"] == line["net_salary_minor"] + line["tax_pph21_minor"] + line["bpjs_deduction_minor"]
+            for line in sent_lines
+        )
+        assert all(line["cost_center"] in {"WH-01", "PRD-01"} for line in sent_lines)
+        assert posted["total_gross"] == sum(line["gross_salary_minor"] for line in sent_lines)
+        assert posted["total_deductions"] == sum(line["tax_pph21_minor"] + line["bpjs_deduction_minor"] for line in sent_lines)
+        assert posted["total_net"] == sum(line["net_salary_minor"] for line in sent_lines)
+    finally:
+        s_fin.should_exit = True
+        s_crm.should_exit = True
+        s_scm.should_exit = True

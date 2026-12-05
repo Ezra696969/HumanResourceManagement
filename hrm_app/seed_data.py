@@ -132,6 +132,7 @@ DEFAULT_PARTNERS = [
             "status_field": "status",
             "reference_field": "finance_ref",
             "approved_field": "approved",
+            "cost_center_map": {},
         }),
     },
     {

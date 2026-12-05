@@ -107,6 +107,11 @@ HRM sebagai pemilik master **Cost Center** (`CC-100` s.d. `CC-500`) mengirimkan 
    Mengecek status accrual (`POSTED`/`PAID`) dan `payment_status` (`UNPAID`/`PAID`/`FAILED`) dari Keuangan.
 
 > **Catatan Slip Gaji (`H9`):** Endpoint internal `GET /api/v1/payroll/payslip/{item_id}` dan tombol **Slip** di UI mewajibkan status batch **`PAID`** dari `PaymentStatus` Keuangan; sebelum `PAID`, API mengembalikan **`422 PAYSLIP_NOT_PAID`**.
+>
+> **Catatan Penyambungan ke Server Asli `Keuangan-Manufaktur` (Demo Lintas Laptop):**
+> - Kredensial OAuth Keuangan default: `client_id = "hrm-kel12"`, `client_secret = "demo"`, dan health endpoint `/healthz` (otomatis didukung oleh fallback `/health` -> `/healthz` di HRM).
+> - Jika tabel `budgets` Keuangan memakai kode `WH-01`/`PRD-01`, tambahkan `"cost_center_map": {"CC-100": "WH-01", "CC-200": "PRD-01", "CC-300": "WH-01", "CC-400": "WH-01", "CC-500": "WH-01"}` pada *field mapping* partner Keuangan melalui menu **Integration Hub -> Edit Adapter** tanpa mengubah kode HRM.
+> - Payload `POST /v1/payroll-accruals` mengirim upah kotor hasil kerja (`gross_salary_minor = net + pph21 + bpjs`) dan `absent_deduction_minor = 0` agar lolos validasi jurnal `Keuangan-Manufaktur` sementara rincian potongan Alpha tetap tercatat utuh di slip gaji internal HRM.
 
 ### B. CRM (Kelompok 7)
 - `GET /v1/sales/komisi?periode=2026-11` → HRM menarik daftar komisi sales B2B/OEM per `kode_karyawan` untuk dihitung otomatis ke Payroll.

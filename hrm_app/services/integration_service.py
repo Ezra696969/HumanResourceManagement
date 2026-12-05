@@ -173,11 +173,43 @@ def _call_partner(
         return False, 503, err, partner
 
 
+def _map_cost_center(cost_center: str, field_mapping: dict[str, Any]) -> str:
+    """Memetakan kode cost_center HRM ke kode partner bila cost_center_map dikonfigurasi."""
+    cc_map = field_mapping.get("cost_center_map")
+    if isinstance(cc_map, dict) and cost_center in cc_map:
+        return str(cc_map[cost_center])
+    return cost_center
+
+
 def check_partner_health(partner_key: str) -> dict[str, Any]:
     """Mengecek status kesehatan server mitra dan memperbarui tabel integration_partners."""
     ok, code, data, partner = _call_partner(
         partner_key, "GET", "health", require_auth=False,
     )
+    if not ok and code == 404 and partner["endpoints"].get("health", "/health") == "/health":
+        fallback_url = f"{partner['base_url'].rstrip('/')}/healthz"
+        req_id = str(uuid.uuid4())
+        t0 = time.perf_counter()
+        try:
+            resp = requests.get(
+                fallback_url,
+                headers={"ngrok-skip-browser-warning": "true", "Accept": "application/json", "X-Request-ID": req_id},
+                timeout=8,
+            )
+            ms = int((time.perf_counter() - t0) * 1000)
+            try:
+                fb_data = resp.json() if resp.content else {}
+            except ValueError:
+                fb_data = {"raw": resp.text[:300]}
+            fb_ok = 200 <= resp.status_code < 300
+            record_integration_log(
+                "OUTBOUND", partner_key, "GET", fallback_url, resp.status_code,
+                ms, "{}", json.dumps(fb_data, ensure_ascii=False), fb_ok,
+            )
+            if fb_ok:
+                ok, code, data = True, resp.status_code, fb_data
+        except requests.RequestException:
+            pass
     status_text = "ONLINE" if ok else "OFFLINE"
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with db_session() as conn:
@@ -301,28 +333,33 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
             },
         }
 
-    lines = [
-        {
+    partner_cfg = _get_partner("keuangan")
+    fmap_cfg = partner_cfg["field_mapping"]
+    lines = []
+    for it in items:
+        net = int(it["net_salary"])
+        tax = int(it["tax_pph21"])
+        bpjs = int(it["bpjs_deduction"])
+        earned_gross = net + tax + bpjs
+        lines.append({
             "employee_code": it["employee_code"],
             "full_name": it["full_name"],
             "department_code": it.get("department_code", ""),
             "department_name": it["department_name"],
-            "cost_center": it.get("cost_center", "CC-100"),
+            "cost_center": _map_cost_center(it.get("cost_center", "CC-100"), fmap_cfg),
             "base_salary_minor": int(it["base_salary"]),
             "fixed_allowance_minor": int(it["fixed_allowance"]),
             "overtime_pay_minor": int(it["overtime_pay"]),
             "crm_commission_minor": int(it["crm_commission"]),
-            "tax_pph21_minor": int(it["tax_pph21"]),
-            "bpjs_deduction_minor": int(it["bpjs_deduction"]),
-            "absent_deduction_minor": int(it["absent_deduction"]),
-            "gross_salary_minor": int(it["gross_salary"]),
-            "deductions_minor": int(it["tax_pph21"]) + int(it["bpjs_deduction"]) + int(it["absent_deduction"]),
-            "net_salary_minor": int(it["net_salary"]),
+            "tax_pph21_minor": tax,
+            "bpjs_deduction_minor": bpjs,
+            "absent_deduction_minor": 0,
+            "gross_salary_minor": earned_gross,
+            "deductions_minor": tax + bpjs,
+            "net_salary_minor": net,
             "bank_name": it["bank_name"],
             "bank_account": it["bank_account"],
-        }
-        for it in items
-    ]
+        })
     payload = {
         "payroll_run_id": payroll_run["batch_code"],
         "run_id": payroll_run["batch_code"],
@@ -330,9 +367,9 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         "period": payroll_run["period"],
         "currency": "IDR",
         "total_employees": int(payroll_run["total_employees"]),
-        "total_gross_minor": int(payroll_run["total_gross"]),
-        "total_deductions_minor": int(payroll_run["total_deductions"]),
-        "total_net_minor": int(payroll_run["total_net"]),
+        "total_gross_minor": sum(line["gross_salary_minor"] for line in lines),
+        "total_deductions_minor": sum(line["deductions_minor"] for line in lines),
+        "total_net_minor": sum(line["net_salary_minor"] for line in lines),
         "lines": lines,
     }
     idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
@@ -425,26 +462,30 @@ def poll_payroll_status_from_finance(batch_code: str) -> dict[str, Any]:
 
 def check_budget_remaining_from_finance(cost_center: str, period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     """Memeriksa sisa anggaran cost center tertentu di Sistem Keuangan (Kelompok 2)."""
+    partner = _get_partner("keuangan")
+    mapped_cc = _map_cost_center(cost_center, partner["field_mapping"])
     ok, code, data, _ = _call_partner(
         "keuangan",
         "GET",
         "check_budget_remaining",
-        path_params={"cost_center": cost_center},
+        path_params={"cost_center": mapped_cc},
         params={"period": period},
     )
     if not ok:
-        return {"success": False, "status_code": code, "cost_center": cost_center, "period": period, "error": data}
-    return {"success": True, "status_code": code, "cost_center": cost_center, "period": period, "data": data}
+        return {"success": False, "status_code": code, "cost_center": mapped_cc, "period": period, "error": data}
+    return {"success": True, "status_code": code, "cost_center": mapped_cc, "period": period, "data": data}
 
 
 def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dict[str, Any]:
     """Mengajukan BudgetReservation rekrutmen karyawan baru ke Sistem Keuangan (Kelompok 2)."""
+    partner_cfg = _get_partner("keuangan")
+    mapped_cc = _map_cost_center(manpower_req.get("cost_center") or "CC-300", partner_cfg["field_mapping"])
     period = manpower_req.get("period") or DEFAULT_PERIOD
     amount_minor = int(manpower_req["headcount"]) * int(manpower_req["estimated_salary"])
     payload = {
         "manpower_request_id": manpower_req["request_code"],
         "request_code": manpower_req["request_code"],
-        "cost_center": manpower_req.get("cost_center") or "CC-300",
+        "cost_center": mapped_cc,
         "department_code": manpower_req.get("department_code") or "",
         "period": period,
         "headcount": int(manpower_req["headcount"]),
