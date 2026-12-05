@@ -340,7 +340,8 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         net = int(it["net_salary"])
         tax = int(it["tax_pph21"])
         bpjs = int(it["bpjs_deduction"])
-        earned_gross = net + tax + bpjs
+        absent = int(it["absent_deduction"])
+        earned_gross = net + tax + bpjs  # bruto setelah potongan absen (= beban gaji di Keuangan)
         lines.append({
             "employee_code": it["employee_code"],
             "full_name": it["full_name"],
@@ -353,9 +354,9 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
             "crm_commission_minor": int(it["crm_commission"]),
             "tax_pph21_minor": tax,
             "bpjs_deduction_minor": bpjs,
-            "absent_deduction_minor": 0,
-            "gross_salary_minor": earned_gross,
-            "deductions_minor": tax + bpjs,
+            "absent_deduction_minor": absent,
+            "gross_salary_minor": earned_gross + absent,
+            "deductions_minor": tax + bpjs + absent,
             "net_salary_minor": net,
             "bank_name": it["bank_name"],
             "bank_account": it["bank_account"],

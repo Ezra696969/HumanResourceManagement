@@ -78,6 +78,22 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
         },
     )
     assert upd.status_code == 200
+    upd_scm = hrm_client.put(
+        "/api/v1/integration/partners/scm",
+        json={
+            "base_url": "http://127.0.0.1:5003",
+            "auth_type": scm["auth_type"],
+            "token_endpoint": scm["token_endpoint"],
+            "client_id": scm["client_id"],
+            "client_secret": scm["client_secret"],
+            "api_key_header": scm["api_key_header"],
+            "api_key_value": scm["api_key_value"],
+            "endpoints": scm["endpoints"],
+            "field_mapping": scm["field_mapping"],
+            "is_active": True,
+        },
+    )
+    assert upd_scm.status_code == 200
 
     # Switch ke manufaktur dan telekomunikasi
     for theme, expected_name in (
@@ -94,6 +110,8 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
     assert crm_after["base_url"] == "https://crm-custom.ngrok-free.app"
 
 
+    scm_after = next(p for p in partners_after if p["partner_key"] == "scm")
+    assert scm_after["base_url"] == "http://127.0.0.1:9001"  # default lama :5003 dimigrasi seed
 def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     # Tanpa token -> 401
     assert hrm_client.get("/api/v1/external/employees").status_code == 401
@@ -105,6 +123,10 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     # Token valid -> 200
     tok_resp = hrm_client.post("/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
     assert tok_resp.status_code == 200
+    # Form-encoded client_credentials (CRM) juga diterima
+    form_tok = hrm_client.post("/oauth/token", data={"grant_type": "client_credentials",
+                                                     "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
+    assert form_tok.status_code == 200
     token = tok_resp.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -469,7 +491,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         # H6 Total mismatch langsung ke Mock Keuangan -> 422 PAYROLL_TOTAL_MISMATCH
         fin_tok = requests.post(
             f"http://127.0.0.1:{p_fin}/oauth/token",
-            json={"client_id": "hrm_kel12", "client_secret": "rahasia-hrm-ke-keuangan"},
+            json={"client_id": "hrm-kel12", "client_secret": "demo"},
             timeout=5,
         ).json()["access_token"]
         mismatch = requests.post(
@@ -638,8 +660,8 @@ def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_clie
         assert res_bgt.json()["finance_budget_status"] == "APPROVED"
         assert res_bgt.json()["detail"]["cost_center"] == "WH-01"
 
-        # 3. Payroll accrual dengan karyawan ALPHA (EMP-007): HRM lokal simpan absent_deduction > 0,
-        # namun payload ke Keuangan mengirim absent_deduction_minor == 0 dan gross == net + tax + bpjs
+        # 3. Payroll accrual dengan karyawan ALPHA (EMP-007): payload ke Keuangan mengirim
+        # absent_deduction_minor asli dan gross kontraktual = net + tax + bpjs + absen
         gen = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": True})
         assert gen.status_code == 200
         local_emp7 = next(i for i in gen.json()["payroll_run"]["items"] if i["employee_code"] == "EMP-007")
@@ -650,14 +672,15 @@ def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_clie
         posted = PAYROLL_DISBURSEMENTS["PAY-2026-11"]
         sent_lines = posted["rincian"]
         assert len(sent_lines) >= 8
-        assert all(line["absent_deduction_minor"] == 0 for line in sent_lines)
+        sent_emp7 = next(line for line in sent_lines if line["employee_code"] == "EMP-007")
+        assert sent_emp7["absent_deduction_minor"] == local_emp7["absent_deduction"]
         assert all(
-            line["gross_salary_minor"] == line["net_salary_minor"] + line["tax_pph21_minor"] + line["bpjs_deduction_minor"]
+            line["gross_salary_minor"] == line["net_salary_minor"] + line["tax_pph21_minor"] + line["bpjs_deduction_minor"] + line["absent_deduction_minor"]
             for line in sent_lines
         )
         assert all(line["cost_center"] in {"WH-01", "PRD-01"} for line in sent_lines)
         assert posted["total_gross"] == sum(line["gross_salary_minor"] for line in sent_lines)
-        assert posted["total_deductions"] == sum(line["tax_pph21_minor"] + line["bpjs_deduction_minor"] for line in sent_lines)
+        assert posted["total_deductions"] == sum(line["tax_pph21_minor"] + line["bpjs_deduction_minor"] + line["absent_deduction_minor"] for line in sent_lines)
         assert posted["total_net"] == sum(line["net_salary_minor"] for line in sent_lines)
     finally:
         s_fin.should_exit = True
