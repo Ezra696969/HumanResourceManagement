@@ -162,7 +162,7 @@ DEFAULT_PARTNERS = [
         "partner_key": "scm",
         "partner_name": "Sistem SCM (Supply Chain)",
         "group_label": "Kelompok 8",
-        "base_url": "http://127.0.0.1:5003",
+        "base_url": "http://127.0.0.1:9001",
         "auth_type": "OAUTH_BEARER",
         "token_endpoint": "/oauth/token",
         "client_id": "hrm_kel12",

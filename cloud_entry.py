@@ -23,8 +23,8 @@ def _configure_unified_urls(self_base: str) -> None:
                 "SELECT base_url FROM integration_partners WHERE partner_key = ?", (key,)
             ).fetchone()
             if row and (
-                row["base_url"].startswith("http://127.0.0.1:500")
-                or row["base_url"].startswith("http://localhost:500")
+                row["base_url"].startswith(("http://127.0.0.1:500", "http://localhost:500",
+                                            "http://127.0.0.1:9001", "http://localhost:9001"))
                 or "/mock/" in row["base_url"]
             ):
                 conn.execute(
