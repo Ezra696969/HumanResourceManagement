@@ -63,6 +63,12 @@ Tanpa sesi operator, halaman diarahkan ke `/login` dan API internal menjawab
 `401 UNAUTHORIZED`. `/health` tetap terbuka. Akun awal dibuat dari
 `HRM_UI_USERNAME` / `HRM_UI_PASSWORD` (default `admin` / `hrm12345`, wajib diganti di luar lokal).
 
+Catatan kredensial: `api_clients.client_secret` (kredensial masuk) disimpan sebagai hash
+scrypt dan hanya bisa diverifikasi. `integration_partners.client_secret` dan `api_key_value`
+(kredensial keluar) harus tetap reversibel karena dipakai HRM untuk meminta token ke Kel. 2,
+7, dan 8; keduanya tidak pernah dikirim ke API (respons memakai penanda `*_set`), dan
+lingkup bacanya hanya tabel SQLite lokal. Jangan menyalin nilai itu ke log atau dokumentasi.
+
 ---
 
 ## 2. Daftar Endpoint HRM yang Disediakan untuk Mitra (Inbound)
