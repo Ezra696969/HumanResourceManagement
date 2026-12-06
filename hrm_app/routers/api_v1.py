@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from hrm_app.auth import get_current_partner, issue_access_token, record_integration_log
+from hrm_app.auth import get_current_partner, hash_secret, issue_access_token, record_integration_log
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
 from hrm_app.schemas import (
@@ -1159,17 +1159,25 @@ def api_sync_payroll_finance_status(period: str) -> dict[str, Any]:
 # INTEGRATION HUB (Konfigurasi Adaptif Partner, Kredensial Inbound, & Logs)
 # ==============================================================================
 
+SECRET_COLUMNS = ("client_secret", "api_key_value")
+
+
+def _public_partner(row: dict[str, Any]) -> dict[str, Any]:
+    """Kredensial keluar tetap tersimpan untuk dipakai adapter, tetapi tidak pernah dikembalikan API."""
+    data = dict(row)
+    data["endpoints"] = json.loads(data["endpoints_json"])
+    data["field_mapping"] = json.loads(data["field_mapping_json"])
+    for column in SECRET_COLUMNS:
+        data[column] = ""
+        data[f"{column}_set"] = bool(row.get(column))
+    return data
+
+
 @router.get("/api/v1/integration/partners", tags=["Internal HRM - Integration Hub"])
 def list_partners() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute("SELECT * FROM integration_partners ORDER BY group_label").fetchall()
-    result = []
-    for r in rows:
-        d = dict(r)
-        d["endpoints"] = json.loads(d["endpoints_json"])
-        d["field_mapping"] = json.loads(d["field_mapping_json"])
-        result.append(d)
-    return result
+    return [_public_partner(dict(r)) for r in rows]
 
 
 @router.put("/api/v1/integration/partners/{partner_key}", tags=["Internal HRM - Integration Hub"])
@@ -1181,12 +1189,15 @@ def update_partner(partner_key: str, payload: PartnerConfigUpdate) -> dict[str, 
         if not existing:
             raise HTTPException(status_code=404, detail="Partner tidak ditemukan")
 
+        # Kredensial kosong berarti "pertahankan yang tersimpan": UI tidak pernah menerima nilai lama,
+        # jadi mengirim kosong mustahil berarti menghapus kecuali memang disengaja.
         conn.execute(
             """
             UPDATE integration_partners
             SET partner_name = COALESCE(?, partner_name),
                 base_url = ?, auth_type = ?, token_endpoint = ?,
-                client_id = ?, client_secret = ?, api_key_header = ?, api_key_value = ?,
+                client_id = ?, client_secret = COALESCE(NULLIF(?, ''), client_secret),
+                api_key_header = ?, api_key_value = COALESCE(NULLIF(?, ''), api_key_value),
                 endpoints_json = ?, field_mapping_json = ?, is_active = ?
             WHERE partner_key = ?
             """,
@@ -1206,9 +1217,7 @@ def update_partner(partner_key: str, payload: PartnerConfigUpdate) -> dict[str, 
             ),
         )
         updated = dict(conn.execute("SELECT * FROM integration_partners WHERE partner_key = ?", (partner_key,)).fetchone())
-    updated["endpoints"] = json.loads(updated["endpoints_json"])
-    updated["field_mapping"] = json.loads(updated["field_mapping_json"])
-    return updated
+    return _public_partner(updated)
 
 
 @router.post("/api/v1/integration/partners/{partner_key}/health", tags=["Internal HRM - Integration Hub"])
@@ -1228,9 +1237,11 @@ def check_all_partners_health() -> list[dict[str, Any]]:
 def list_inbound_clients() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
-            "SELECT client_id, client_secret, partner_name, allowed_scopes, is_active, created_at FROM api_clients ORDER BY client_id"
+            "SELECT client_id, partner_name, allowed_scopes, is_active, created_at, client_secret"
+            " FROM api_clients ORDER BY client_id"
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [{**dict(r), "client_secret_set": bool(r["client_secret"]), "client_secret": None}
+            for r in rows]
 
 
 @router.post("/api/v1/integration/clients", status_code=201, tags=["Internal HRM - Integration Hub"])
@@ -1243,11 +1254,14 @@ def create_inbound_client(payload: InboundClientCreate) -> dict[str, Any]:
                 INSERT INTO api_clients (client_id, client_secret, partner_name, allowed_scopes, is_active, created_at)
                 VALUES (?, ?, ?, ?, 1, ?)
                 """,
-                (payload.client_id, payload.client_secret, payload.partner_name, payload.allowed_scopes, now),
+                (payload.client_id, hash_secret(payload.client_secret), payload.partner_name,
+                 payload.allowed_scopes, now),
             )
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="client_id sudah terdaftar")
-    return {"client_id": payload.client_id, "partner_name": payload.partner_name, "is_active": 1}
+    # Plaintext dikembalikan sekali di sini; GET tidak pernah menampilkannya lagi.
+    return {"client_id": payload.client_id, "client_secret": payload.client_secret,
+            "partner_name": payload.partner_name, "is_active": 1}
 
 
 @router.delete("/api/v1/integration/clients/{client_id}", tags=["Internal HRM - Integration Hub"])

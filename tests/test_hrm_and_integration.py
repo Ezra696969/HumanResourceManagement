@@ -69,9 +69,9 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
             "auth_type": crm["auth_type"],
             "token_endpoint": crm["token_endpoint"],
             "client_id": crm["client_id"],
-            "client_secret": crm["client_secret"],
+            "client_secret": "",  # dikosongkan = pertahankan nilai tersimpan
             "api_key_header": crm["api_key_header"],
-            "api_key_value": crm["api_key_value"],
+            "api_key_value": "",  # dikosongkan = pertahankan nilai tersimpan
             "endpoints": crm["endpoints"],
             "field_mapping": crm["field_mapping"],
             "is_active": True,
@@ -85,9 +85,9 @@ def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):
             "auth_type": scm["auth_type"],
             "token_endpoint": scm["token_endpoint"],
             "client_id": scm["client_id"],
-            "client_secret": scm["client_secret"],
+            "client_secret": "",  # dikosongkan = pertahankan nilai tersimpan
             "api_key_header": scm["api_key_header"],
-            "api_key_value": scm["api_key_value"],
+            "api_key_value": "",  # dikosongkan = pertahankan nilai tersimpan
             "endpoints": scm["endpoints"],
             "field_mapping": scm["field_mapping"],
             "is_active": True,
@@ -274,9 +274,9 @@ def test_end_to_end_live_integration_with_three_mocks(hrm_client: TestClient):
                     "auth_type": p["auth_type"],
                     "token_endpoint": p["token_endpoint"],
                     "client_id": p["client_id"],
-                    "client_secret": p["client_secret"],
+                    "client_secret": "",  # dikosongkan = pertahankan nilai tersimpan
                     "api_key_header": p["api_key_header"],
-                    "api_key_value": p["api_key_value"],
+                    "api_key_value": "",  # dikosongkan = pertahankan nilai tersimpan
                     "endpoints": p["endpoints"],
                     "field_mapping": p["field_mapping"],
                     "is_active": True,
@@ -455,9 +455,9 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
                     "auth_type": p["auth_type"],
                     "token_endpoint": p["token_endpoint"],
                     "client_id": p["client_id"],
-                    "client_secret": p["client_secret"],
+                    "client_secret": "",  # dikosongkan = pertahankan nilai tersimpan
                     "api_key_header": p["api_key_header"],
-                    "api_key_value": p["api_key_value"],
+                    "api_key_value": "",  # dikosongkan = pertahankan nilai tersimpan
                     "endpoints": p["endpoints"],
                     "field_mapping": p["field_mapping"],
                     "is_active": True,
@@ -677,9 +677,9 @@ def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_clie
                     "auth_type": p["auth_type"],
                     "token_endpoint": p["token_endpoint"],
                     "client_id": p["client_id"],
-                    "client_secret": p["client_secret"],
+                    "client_secret": "",  # dikosongkan = pertahankan nilai tersimpan
                     "api_key_header": p["api_key_header"],
-                    "api_key_value": p["api_key_value"],
+                    "api_key_value": "",  # dikosongkan = pertahankan nilai tersimpan
                     "endpoints": eps,
                     "field_mapping": fmap,
                     "is_active": True,
@@ -731,3 +731,40 @@ def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_clie
         s_fin.should_exit = True
         s_crm.should_exit = True
         s_scm.should_exit = True
+
+
+def test_credentials_are_not_returned_and_update_keeps_stored_secret(hrm_client: TestClient):
+    partners = hrm_client.get("/api/v1/integration/partners").json()
+    assert all(p["client_secret"] == "" and p["api_key_value"] == "" for p in partners)
+    assert any(p["client_secret_set"] for p in partners)
+
+    clients = hrm_client.get("/api/v1/integration/clients").json()
+    assert all(c["client_secret"] is None and c["client_secret_set"] for c in clients)
+    assert "secret-kel7-crm" not in hrm_client.get("/api/v1/integration/clients").text
+
+    # PUT tanpa secret tidak menghapus yang tersimpan, dan adapter tetap bisa minta token.
+    crm = next(p for p in partners if p["partner_key"] == "crm")
+    updated = hrm_client.put("/api/v1/integration/partners/crm", json={
+        "base_url": crm["base_url"], "auth_type": crm["auth_type"],
+        "token_endpoint": crm["token_endpoint"], "client_id": crm["client_id"],
+        "client_secret": "", "api_key_header": crm["api_key_header"], "api_key_value": "",
+        "endpoints": crm["endpoints"], "field_mapping": crm["field_mapping"], "is_active": True,
+    })
+    assert updated.status_code == 200 and updated.json()["client_secret_set"] is True
+
+
+def test_inbound_client_secret_is_hashed_and_plaintext_returned_once(hrm_client: TestClient):
+    created = hrm_client.post("/api/v1/integration/clients", json={
+        "client_id": "kel-test-hash", "client_secret": "rahasia-uji-123",
+        "partner_name": "Mitra Uji", "allowed_scopes": "read",
+    })
+    assert created.status_code == 201 and created.json()["client_secret"] == "rahasia-uji-123"
+
+    with db_mod.db_session() as conn:
+        stored = conn.execute(
+            "SELECT client_secret FROM api_clients WHERE client_id = 'kel-test-hash'"
+        ).fetchone()["client_secret"]
+    assert stored.startswith("scrypt$") and "rahasia-uji-123" not in stored
+
+    token = hrm_client.post("/oauth/token", json={"client_id": "kel-test-hash", "client_secret": "rahasia-uji-123"})
+    assert token.status_code == 200

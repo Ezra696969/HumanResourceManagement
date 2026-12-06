@@ -231,3 +231,14 @@ def init_schema(db_path: Path | None = None) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(manpower_requests)").fetchall()}
         if "period" not in cols:
             conn.execute("ALTER TABLE manpower_requests ADD COLUMN period TEXT NOT NULL DEFAULT '2026-11'")
+        # Data lama menyimpan secret plaintext. Hash sekali di tempat agar verifikasi baru berlaku.
+        from hrm_app.auth import hash_secret  # impor lokal: auth mengimpor database
+
+        legacy = conn.execute(
+            "SELECT client_id, client_secret FROM api_clients WHERE client_secret NOT LIKE 'scrypt$%'"
+        ).fetchall()
+        for row in legacy:
+            conn.execute(
+                "UPDATE api_clients SET client_secret = ? WHERE client_id = ?",
+                (hash_secret(row["client_secret"]), row["client_id"]),
+            )
