@@ -520,7 +520,11 @@ def external_logs_summary(
     request: Request,
     partner: dict[str, Any] = Depends(get_current_partner),
 ) -> dict[str, Any]:
-    """Ringkasan jumlah panggilan API per partner (serupa endpoint log ringkasan TM12)."""
+    """Ringkasan panggilan API hanya untuk mitra yang meminta.
+
+    Sebelumnya query mengambil seluruh tabel sehingga setiap mitra melihat trafik
+    dan nama partner lain. Mitra tidak boleh membaca log pihak ketiga.
+    """
     with db_session() as conn:
         rows = [
             dict(r)
@@ -529,9 +533,11 @@ def external_logs_summary(
                 SELECT direction, partner_key, method, url_or_path, COUNT(*) AS jumlah_panggilan,
                        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS sukses
                 FROM integration_logs
+                WHERE partner_key = ?
                 GROUP BY direction, partner_key, method, url_or_path
                 ORDER BY jumlah_panggilan DESC
-                """
+                """,
+                (partner["client_id"],),
             ).fetchall()
         ]
     return {"requested_by": partner["client_id"], "summary": rows}

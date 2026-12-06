@@ -63,7 +63,7 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
 | **SCM / CRM** | `POST /api/v1/external/manpower-requests` | Mengirim permintaan penambahan tenaga kerja (`headcount`, `estimated_salary`, `cost_center`/`department_code`, `period`). Wajib mengirim header `Idempotency-Key` per pengajuan: key sama + payload sama → `201` dengan `request_code` yang sama (tanpa baris duplikat); key sama + payload berbeda → `409 IDEMPOTENCY_CONFLICT`. |
 | **SCM / CRM** | `GET /api/v1/external/manpower-requests` | Melihat status permintaan tenaga kerja, `cost_center`, `period`, dan status persetujuan anggaran. |
 | **Keuangan (Kel. 2)** | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Hanya token OAuth client `kel2_keuangan` (klien lain → `403 FORBIDDEN`). Skema menerima `payment_status` (atau alias `status`) `UNPAID` \| `PAID` \| `FAILED` \| `REJECTED`; Keuangan mengirim `UNPAID`/`PAID`, dan hanya `PAID` yang mengubah batch menjadi `PAID`. Wajib `Idempotency-Key` deterministik per peristiwa. Slip gaji baru terbuka jika `PaymentStatus = PAID`. |
-| **Semua Mitra** | `GET /api/v1/external/logs/summary` | Ringkasan log audit integrasi `INBOUND`/`OUTBOUND`. |
+| **Semua Mitra** | `GET /api/v1/external/logs/summary` | Ringkasan log audit integrasi `INBOUND`/`OUTBOUND`, difilter `partner_key = client_id` pemanggil sehingga trafik partner lain tidak terlihat. |
 
 ### Contoh Payload `POST /api/v1/external/manpower-requests` (dari SCM/CRM)
 ```json
