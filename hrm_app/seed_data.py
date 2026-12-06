@@ -1,5 +1,6 @@
 """Data preset multi-tema (Software, Manufaktur, Telekomunikasi) untuk Sistem HRM Kelompok 12."""
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -224,6 +225,14 @@ def seed_database(
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with db_session(db_path) as conn:
+        # Operator UI: satu akun dasar dari environment. Ganti lewat HRM_UI_USERNAME/PASSWORD.
+        if not conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            conn.execute(
+                "INSERT INTO users (username, password_hash, display_name, created_at) VALUES (?, ?, ?, ?)",
+                (os.environ.get("HRM_UI_USERNAME", "admin"),
+                 hash_secret(os.environ.get("HRM_UI_PASSWORD", "hrm12345")),
+                 "Operator HRM", now),
+            )
         existing_profile = conn.execute("SELECT theme_key FROM company_profile WHERE id = 1").fetchone()
         if existing_profile and not force_reset:
             return {"seeded": False, "theme_key": existing_profile["theme_key"]}

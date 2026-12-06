@@ -1,10 +1,13 @@
 """Router halaman Web UI untuk Sistem HRM Kelompok 12."""
 from pathlib import Path
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from hrm_app.auth import (SESSION_COOKIE, SESSION_TTL_SECONDS, authenticate_user,
+                          close_session, create_session, session_for)
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
 
@@ -27,7 +30,50 @@ def _base_context(request: Request, active_page: str, page_title: str) -> dict:
             "industry_label": "Manufaktur Komponen Otomotif & OEM",
         },
         "default_period": DEFAULT_PERIOD,
+        "current_user": session_for(request),
     }
+
+
+def _safe_next(target: str | None) -> str:
+    """Hanya izinkan path internal, supaya ?next= tidak dipakai untuk open redirect."""
+    parsed = urlparse(target or "/")
+    if parsed.scheme or parsed.netloc:  # URL absolut ke domain lain: abaikan
+        return "/"
+    path = parsed.path or "/"
+    return path if path.startswith("/") and not path.startswith("//") else "/"
+
+
+@web_router.get("/login", response_class=HTMLResponse)
+def page_login(request: Request, next: str = "/"):
+    if session_for(request):
+        return RedirectResponse(url=_safe_next(next), status_code=303)
+    return templates.TemplateResponse(
+        request, "login.html", {"request": request, "error": None, "next": _safe_next(next)}
+    )
+
+
+@web_router.post("/login", response_class=HTMLResponse)
+def submit_login(request: Request, username: str = Form(""), password: str = Form(""), next: str = Form("/")):
+    user = authenticate_user(username.strip(), password)
+    if not user:
+        return templates.TemplateResponse(
+            request, "login.html",
+            {"request": request, "error": "Username atau password salah.", "next": _safe_next(next)},
+            status_code=401,
+        )
+    response = RedirectResponse(url=_safe_next(next), status_code=303)
+    response.set_cookie(SESSION_COOKIE, create_session(user), httponly=True,
+                        samesite="lax", max_age=SESSION_TTL_SECONDS)
+    return response
+
+
+@web_router.post("/logout")
+@web_router.get("/logout")
+def logout(request: Request):
+    close_session(request)
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie(SESSION_COOKIE)
+    return response
 
 
 @web_router.get("/", response_class=HTMLResponse)

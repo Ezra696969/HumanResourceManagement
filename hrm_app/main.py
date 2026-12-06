@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from hrm_app.auth import require_login
 from hrm_app.config import HRM_PORT
 from hrm_app.routers.api_v1 import router as api_router
 from hrm_app.routers.web import web_router
@@ -47,6 +48,14 @@ def create_app() -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def login_middleware(request: Request, call_next):
+        # Dipasang sebelum request_id_middleware, jadi request_id sudah terisi saat menolak.
+        blocked = require_login(request)
+        if blocked is not None:
+            return blocked
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):

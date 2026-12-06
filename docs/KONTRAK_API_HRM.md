@@ -48,7 +48,26 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
        "detail": "..."
      }
      ```
-     Kode HTTP yang dipakai: `400` payload tidak valid, `401`/`403` auth gagal, `404` entitas tidak ada, `409` konflik / idempotensi, `422` pelanggaran aturan bisnis.
+     Kode HTTP yang dipakai: `400` payload tidak valid (termasuk validasi skema Pydantic dan `IDEMPOTENCY_KEY_REQUIRED`), `401`/`403` auth gagal, `404` entitas tidak ada, `409` konflik / idempotensi, `422` pelanggaran aturan bisnis (`BUDGET_INSUFFICIENT`, `PAYROLL_TOTAL_MISMATCH`, `PAYSLIP_NOT_PAID`).
+
+### Auth internal vs auth mitra
+
+Dua jalur terpisah dan tidak saling menggantikan:
+
+| Jalur | Dipakai oleh | Cara auth |
+| :--- | :--- | :--- |
+| `/api/v1/external/*`, `POST /oauth/token` | Kel. 2, 7, 8 | Bearer token hasil `client_credentials` (tabel `api_clients`, hash scrypt) |
+| `/api/v1/*` lainnya dan seluruh halaman UI | Operator HRM | Login `/login` (tabel `users`, hash scrypt) + cookie sesi `HttpOnly` |
+
+Tanpa sesi operator, halaman diarahkan ke `/login` dan API internal menjawab
+`401 UNAUTHORIZED`. `/health` tetap terbuka. Akun awal dibuat dari
+`HRM_UI_USERNAME` / `HRM_UI_PASSWORD` (default `admin` / `hrm12345`, wajib diganti di luar lokal).
+
+Catatan kredensial: `api_clients.client_secret` (kredensial masuk) disimpan sebagai hash
+scrypt dan hanya bisa diverifikasi. `integration_partners.client_secret` dan `api_key_value`
+(kredensial keluar) harus tetap reversibel karena dipakai HRM untuk meminta token ke Kel. 2,
+7, dan 8; keduanya tidak pernah dikirim ke API (respons memakai penanda `*_set`), dan
+lingkup bacanya hanya tabel SQLite lokal. Jangan menyalin nilai itu ke log atau dokumentasi.
 
 ---
 
