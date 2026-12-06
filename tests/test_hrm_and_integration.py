@@ -176,9 +176,9 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     assert bad_payload.status_code == 400
     assert bad_payload.json()["error"]["code"] == "PAYLOAD_INVALID"
 
-    # finance_ref ikut di respons agar CRM tidak selalu menerima None
+    # finance_reference ikut di respons agar CRM tidak selalu menerima None
     listed = hrm_client.get("/api/v1/external/manpower-requests", headers=headers).json()["items"]
-    assert all("finance_ref" in it for it in listed)
+    assert all("finance_reference" in it for it in listed)
 
 
 def test_manpower_request_idempotency(hrm_client: TestClient):
@@ -827,3 +827,27 @@ def test_login_next_only_allows_internal_paths(tmp_path, monkeypatch):
         resp = client.post("/login", data={"username": "admin", "password": "hrm12345",
                                            "next": "https://jahat.example/x"}, follow_redirects=False)
         assert resp.status_code == 303 and resp.headers["location"] == "/"
+
+
+def test_external_manpower_list_emits_finance_reference(hrm_client: TestClient):
+    """CRM membaca `finance_reference`; `finance_ref` hanya nama kolom internal HRM.
+
+    Kolom respons ini tidak pernah diuji terhadap kode asli, hanya terhadap mock CRM
+    yang kebetulan memakai nama yang sama dengan pembacanya.
+    """
+    tok = hrm_client.post("/oauth/token", json={
+        "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
+    headers = {"Authorization": f"Bearer {tok}", "Idempotency-Key": "manpower:test-field-name"}
+    created = hrm_client.post("/api/v1/external/manpower-requests", headers=headers, json={
+        "requester_system": "CRM", "department_code": "SLS", "cost_center": "CC-100",
+        "position_title": "Sales Lapangan", "headcount": 1,
+        "estimated_salary": 7000000, "period": "2026-11", "reason": "uji nama field",
+    })
+    assert created.status_code == 201, created.text
+
+    rows = hrm_client.get("/api/v1/external/manpower-requests",
+                          headers={"Authorization": f"Bearer {tok}"}).json()["items"]
+
+    assert rows, "harus ada minimal satu permintaan"
+    assert "finance_reference" in rows[0]
+    assert "finance_ref" not in rows[0], "nama kolom internal tidak boleh bocor ke kontrak"

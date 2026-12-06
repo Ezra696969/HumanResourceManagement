@@ -386,7 +386,7 @@ def external_list_manpower_requests(
             for r in conn.execute(
                 """
                 SELECT mr.request_code, mr.requester_system, d.name AS department_name, d.cost_center,
-                       mr.position_title, mr.headcount, mr.period, mr.finance_budget_status, mr.finance_ref,
+                       mr.position_title, mr.headcount, mr.period, mr.finance_budget_status, mr.finance_ref AS finance_reference,
                        mr.hiring_status, mr.created_at
                 FROM manpower_requests mr
                 JOIN departments d ON d.id = mr.department_id
