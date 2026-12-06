@@ -84,9 +84,9 @@ def create_app() -> FastAPI:
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
         req_id = getattr(request.state, "request_id", None) or request.headers.get("X-Request-ID") or str(uuid.uuid4())
         return JSONResponse(
-            status_code=422,
+            status_code=400,
             content={
-                "error": {"code": "VALIDATION_ERROR", "message": "Payload tidak valid", "request_id": req_id},
+                "error": {"code": "PAYLOAD_INVALID", "message": "Payload tidak valid", "request_id": req_id},
                 "detail": exc.errors(),
             },
             headers={"X-Request-ID": req_id},

@@ -60,7 +60,6 @@
     </div>
     <div class="flex gap-2">
       <button onclick="loadLogs()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50">Refresh</button>
-      <button onclick="clearLogs()" class="px-3 py-1.5 border border-rose-300 text-rose-700 rounded-lg text-xs font-semibold hover:bg-rose-50">Bersihkan Log</button>
     </div>
   </div>
   <div class="table-wrap max-h-[28rem] overflow-y-auto">
@@ -318,12 +317,6 @@ async function loadLogs() {
       <td class="p-2.5 font-mono text-slate-600 max-w-[16rem] truncate" title="${esc(l.response_summary)}">${esc(l.response_summary)}</td>
     </tr>
   `).join("");
-}
-
-async function clearLogs() {
-  await apiFetch("/api/v1/integration/logs", { method: "DELETE" });
-  showToast("Log dibersihkan");
-  await loadLogs();
 }
 
 initIntegrationPage();

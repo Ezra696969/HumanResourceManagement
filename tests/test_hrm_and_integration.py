@@ -138,7 +138,7 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     # SCM kirim manpower request
     mr = hrm_client.post(
         "/api/v1/external/manpower-requests",
-        headers=headers,
+        headers={**headers, "Idempotency-Key": "manpower-request:test-inbound"},
         json={
             "requester_system": "SCM",
             "position_title": "Staff Gudang Uji",
@@ -149,6 +149,34 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     )
     assert mr.status_code == 201
     assert mr.json()["request_code"].startswith("MR-2026-")
+
+    # Idempotency-Key wajib: header kosong -> 400 IDEMPOTENCY_KEY_REQUIRED
+    no_key = hrm_client.post(
+        "/api/v1/external/manpower-requests",
+        headers=headers,
+        json={
+            "requester_system": "SCM",
+            "position_title": "Staff Gudang Tanpa Key",
+            "headcount": 1,
+            "estimated_salary": 6500000,
+            "reason": "Uji header wajib",
+        },
+    )
+    assert no_key.status_code == 400
+    assert no_key.json()["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+
+    # Payload tidak valid -> 400 PAYLOAD_INVALID
+    bad_payload = hrm_client.post(
+        "/api/v1/external/manpower-requests",
+        headers={**headers, "Idempotency-Key": "manpower-request:test-bad-payload"},
+        json={"requester_system": "SCM", "headcount": "bukan-angka"},
+    )
+    assert bad_payload.status_code == 400
+    assert bad_payload.json()["error"]["code"] == "PAYLOAD_INVALID"
+
+    # finance_ref ikut di respons agar CRM tidak selalu menerima None
+    listed = hrm_client.get("/api/v1/external/manpower-requests", headers=headers).json()["items"]
+    assert all("finance_ref" in it for it in listed)
 
 
 def test_manpower_request_idempotency(hrm_client: TestClient):
@@ -289,7 +317,7 @@ def test_end_to_end_live_integration_with_three_mocks(hrm_client: TestClient):
         tok_fin = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
         cb = hrm_client.post(
             "/api/v1/external/payroll/PAY-2026-11/payment-callback",
-            headers={"Authorization": f"Bearer {tok_fin}"},
+            headers={"Authorization": f"Bearer {tok_fin}", "Idempotency-Key": "payment:payroll:PAY-2026-11:e2e"},
             json={"status": "PAID", "finance_ref": sub.json()["finance_batch_ref"], "note": "Lunas via E2E Test"},
         )
         assert cb.status_code == 200
@@ -550,6 +578,23 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         assert cb_fail.status_code == 200
         assert cb_fail.json()["status"] == "SENT_TO_FINANCE"
         assert cb_fail.json()["payment_status"] == "FAILED"
+
+        cb_no_key = hrm_client.post(
+            "/api/v1/external/payroll/PAY-2026-11/payment-callback",
+            headers={"Authorization": f"Bearer {cb_tok}"},
+            json={"payment_status": "FAILED", "finance_ref": sub.json()["finance_batch_ref"]},
+        )
+        assert cb_no_key.status_code == 400
+        assert cb_no_key.json()["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+
+        # REJECTED adalah alias FAILED pada respons callback
+        cb_rejected = hrm_client.post(
+            "/api/v1/external/payroll/PAY-2026-11/payment-callback",
+            headers={"Authorization": f"Bearer {cb_tok}", "Idempotency-Key": "pay-cb-rejected-1"},
+            json={"payment_status": "REJECTED", "finance_ref": sub.json()["finance_batch_ref"], "note": "Alias FAILED"},
+        )
+        assert cb_rejected.status_code == 200
+        assert cb_rejected.json()["payment_status"] == "FAILED"
 
         # Replay payload sama -> 200 tanpa error
         cb_replay = hrm_client.post(
