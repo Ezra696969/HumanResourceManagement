@@ -768,3 +768,19 @@ def test_inbound_client_secret_is_hashed_and_plaintext_returned_once(hrm_client:
 
     token = hrm_client.post("/oauth/token", json={"client_id": "kel-test-hash", "client_secret": "rahasia-uji-123"})
     assert token.status_code == 200
+
+
+def test_external_log_summary_only_shows_callers_own_traffic(hrm_client: TestClient):
+    tok_crm = hrm_client.post("/oauth/token", json={
+        "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
+    tok_scm = hrm_client.post("/oauth/token", json={
+        "client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}).json()["access_token"]
+    hrm_client.get("/api/v1/external/employees", headers={"Authorization": f"Bearer {tok_crm}"})
+    hrm_client.get("/api/v1/external/employees", headers={"Authorization": f"Bearer {tok_scm}"})
+
+    crm = hrm_client.get("/api/v1/external/logs/summary",
+                         headers={"Authorization": f"Bearer {tok_crm}"}).json()
+
+    assert crm["requested_by"] == "kel7_crm"
+    assert crm["summary"], "harus ada trafik milik pemanggil"
+    assert {row["partner_key"] for row in crm["summary"]} == {"kel7_crm"}
