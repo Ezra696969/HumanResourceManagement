@@ -39,6 +39,26 @@ Selama belum ada kesepakatan deployment akhir dengan server masing-masing kelomp
 
 ---
 
+## Login Operator
+
+Seluruh halaman UI dan API internal (`/api/v1/*`, termasuk Integration Hub) memerlukan sesi
+operator. Tanpa sesi, halaman diarahkan ke `/login` dan API menjawab `401 UNAUTHORIZED`.
+Endpoint mitra (`/api/v1/external/*`, `/oauth/token`) dan `/health` tetap terbuka karena
+mitra memakai Bearer token, bukan sesi browser.
+
+Akun awal dibuat saat seed dari environment:
+
+| Variabel | Default | Isi |
+|---|---|---|
+| `HRM_UI_USERNAME` | `admin` | Username operator |
+| `HRM_UI_PASSWORD` | `hrm12345` | Password (disimpan sebagai hash scrypt di tabel `users`) |
+
+Ganti keduanya sebelum dipakai di luar lokal. Sesi disimpan di memori proses dengan cookie
+`HttpOnly` + `SameSite=Lax` dan berlaku 8 jam; restart server menghapus semua sesi sehingga
+operator perlu login ulang.
+
+---
+
 ## Fitur Utama HRM (Kelompok 12)
 
 1. **Multi-Tema Studi Kasus (1 Klik):** Melalui dropdown **Tema Studi Kasus** di kanan atas header, seluruh profil perusahaan, departemen, karyawan, sertifikasi, dan lowongan langsung menyesuaikan studi kasus **Software**, **Manufaktur**, atau **Telekomunikasi**.

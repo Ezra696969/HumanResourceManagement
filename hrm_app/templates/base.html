@@ -69,6 +69,12 @@
         </p>
       </div>
       <div class="flex items-center gap-3">
+        {% if current_user %}
+        <span class="text-xs text-slate-500">Masuk sebagai <b class="text-slate-700">{{ current_user.username }}</b></span>
+        <form method="post" action="/logout">
+          <button type="submit" class="text-xs font-semibold text-slate-600 hover:text-rose-700 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5">Keluar</button>
+        </form>
+        {% endif %}
         <label class="text-xs font-medium text-slate-600 flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
           <span>Tema Studi Kasus:</span>
           <select id="theme-switcher" onchange="switchCompanyTheme(this.value)" class="bg-transparent font-semibold text-slate-900 focus:outline-none cursor-pointer">

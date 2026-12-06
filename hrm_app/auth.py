@@ -7,12 +7,24 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from hrm_app.config import TOKEN_TTL_SECONDS
 from hrm_app.database import db_session
 
 # Penyimpanan token aktif di memori server
 ACTIVE_TOKENS: dict[str, dict[str, Any]] = {}
+
+# Sesi UI operator. Disimpan di memori seperti ACTIVE_TOKENS: cukup untuk satu
+# proses demo, dan hilang saat server restart (pengguna tinggal login ulang).
+ACTIVE_SESSIONS: dict[str, dict[str, Any]] = {}
+SESSION_COOKIE = "hrm_session"
+SESSION_TTL_SECONDS = 8 * 60 * 60
+
+# Path yang memang harus terbuka: mitra memakai Bearer, bukan sesi browser.
+PUBLIC_PREFIXES = ("/api/v1/external/", "/oauth/token", "/login", "/logout",
+                   "/static/", "/docs", "/redoc", "/openapi.json",
+                   "/mock/")  # gateway demo: mock mitra ikut satu port, bukan bagian HRM
 
 
 def record_integration_log(
@@ -152,3 +164,60 @@ def verify_bearer_token(request: Request) -> dict[str, Any]:
 def get_current_partner(token_info: dict[str, Any] = Depends(verify_bearer_token)) -> dict[str, Any]:
     """Mengembalikan identitas partner terautentikasi."""
     return token_info
+
+
+# ---------------------------------------------------------------------------
+# Login UI operator (bukan untuk mitra; mitra memakai Bearer di /api/v1/external)
+# ---------------------------------------------------------------------------
+def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
+    """Cocokkan kredensial operator dengan tabel users. Password disimpan sebagai hash scrypt."""
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT username, password_hash, display_name FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    if not row or not verify_secret(password, row["password_hash"]):
+        return None
+    return {"username": row["username"], "display_name": row["display_name"] or row["username"]}
+
+
+def create_session(user: dict[str, Any]) -> str:
+    token = secrets.token_urlsafe(32)
+    ACTIVE_SESSIONS[token] = {**user, "exp": time.time() + SESSION_TTL_SECONDS}
+    return token
+
+
+def session_for(request: Request) -> dict[str, Any] | None:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    info = ACTIVE_SESSIONS.get(token)
+    if not info:
+        return None
+    if info["exp"] < time.time():
+        ACTIVE_SESSIONS.pop(token, None)
+        return None
+    return info
+
+
+def close_session(request: Request) -> None:
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        ACTIVE_SESSIONS.pop(token, None)
+
+
+def require_login(request: Request):
+    """Middleware: halaman web tanpa sesi diarahkan ke /login, API menjawab 401."""
+    path = request.url.path
+    if path == "/health" or path.startswith(PUBLIC_PREFIXES):
+        return None
+    if session_for(request):
+        return None
+    if path.startswith("/api/"):
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={"error": {"code": "UNAUTHORIZED", "message": "Login diperlukan",
+                               "request_id": getattr(request.state, "request_id", "")}},
+        )
+    target = path if path not in ("/", "") else "/"
+    return RedirectResponse(url=f"/login?next={target}", status_code=status.HTTP_303_SEE_OTHER)

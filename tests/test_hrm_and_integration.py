@@ -46,6 +46,8 @@ def hrm_client(tmp_path, monkeypatch):
     seed_database(theme_key="software", force_reset=True, preserve_partners=False, db_path=test_db)
     app = create_app()
     with TestClient(app) as client:
+        # Semua halaman dan API internal butuh sesi operator (lihat login.html).
+        client.post("/login", data={"username": "admin", "password": "hrm12345"})
         yield client
 
 
@@ -361,11 +363,15 @@ def test_cloud_unified_single_port_gateway(tmp_path, monkeypatch):
         assert requests.get(f"{base}/mock/crm/", timeout=5).status_code == 200
         assert requests.get(f"{base}/mock/scm/", timeout=5).status_code == 200
 
-        hc = requests.post(f"{base}/api/v1/integration/partners/health-all", timeout=5)
+        session = requests.Session()
+        login = session.post(f"{base}/login", data={"username": "admin", "password": "hrm12345"}, timeout=5)
+        assert login.status_code == 200  # requests mengikuti redirect 303 ke dashboard
+
+        hc = session.post(f"{base}/api/v1/integration/partners/health-all", timeout=5)
         assert hc.status_code == 200
         assert all(item["status"] == "ONLINE" for item in hc.json())
 
-        gen = requests.post(
+        gen = session.post(
             f"{base}/api/v1/payroll/generate",
             json={"period": "2026-11", "sync_external": True},
             timeout=5,
@@ -784,3 +790,40 @@ def test_external_log_summary_only_shows_callers_own_traffic(hrm_client: TestCli
     assert crm["requested_by"] == "kel7_crm"
     assert crm["summary"], "harus ada trafik milik pemanggil"
     assert {row["partner_key"] for row in crm["summary"]} == {"kel7_crm"}
+
+
+def test_login_required_for_pages_and_internal_api(tmp_path, monkeypatch):
+    test_db = tmp_path / "auth_hrm.db"
+    monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
+    monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
+    ACTIVE_TOKENS.clear()
+    seed_database(theme_key="software", force_reset=True, preserve_partners=False, db_path=test_db)
+    with TestClient(create_app()) as client:
+        page = client.get("/integration", follow_redirects=False)
+        assert page.status_code == 303 and page.headers["location"].startswith("/login")
+
+        api = client.get("/api/v1/integration/partners")
+        assert api.status_code == 401 and api.json()["error"]["code"] == "UNAUTHORIZED"
+
+        wrong = client.post("/login", data={"username": "admin", "password": "salah"})
+        assert wrong.status_code == 401 and "salah" in wrong.text
+
+        ok = client.post("/login", data={"username": "admin", "password": "hrm12345"},
+                         follow_redirects=False)
+        assert ok.status_code == 303
+        assert client.get("/api/v1/integration/partners").status_code == 200
+        assert client.get("/integration").status_code == 200
+
+        client.get("/logout")
+        assert client.get("/api/v1/integration/partners").status_code == 401
+
+
+def test_login_next_only_allows_internal_paths(tmp_path, monkeypatch):
+    test_db = tmp_path / "auth_next.db"
+    monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
+    monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
+    seed_database(theme_key="software", force_reset=True, preserve_partners=False, db_path=test_db)
+    with TestClient(create_app()) as client:
+        resp = client.post("/login", data={"username": "admin", "password": "hrm12345",
+                                           "next": "https://jahat.example/x"}, follow_redirects=False)
+        assert resp.status_code == 303 and resp.headers["location"] == "/"
