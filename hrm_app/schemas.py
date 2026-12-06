@@ -127,6 +127,9 @@ class PaymentCallbackRequest(BaseModel):
         val = self.payment_status or self.status
         if not val:
             raise ValueError("Field 'payment_status' atau 'status' wajib diisi.")
+        val = "FAILED" if val == "REJECTED" else val
+        if val not in ("UNPAID", "PAID", "FAILED"):
+            raise ValueError("PaymentStatus harus UNPAID, PAID, atau FAILED.")
         return val
 
 

@@ -265,6 +265,11 @@ def external_create_manpower_request(
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     idem_key = request.headers.get("Idempotency-Key", "").strip()
     path_str = str(request.url.path)
+    if not idem_key:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "IDEMPOTENCY_KEY_REQUIRED", "message": "Header Idempotency-Key wajib diisi."},
+        )
     canon = {
         "requester_system": payload.requester_system,
         "department_id": payload.department_id,
@@ -381,7 +386,8 @@ def external_list_manpower_requests(
             for r in conn.execute(
                 """
                 SELECT mr.request_code, mr.requester_system, d.name AS department_name, d.cost_center,
-                       mr.position_title, mr.headcount, mr.period, mr.finance_budget_status, mr.hiring_status, mr.created_at
+                       mr.position_title, mr.headcount, mr.period, mr.finance_budget_status, mr.finance_ref,
+                       mr.hiring_status, mr.created_at
                 FROM manpower_requests mr
                 JOIN departments d ON d.id = mr.department_id
                 ORDER BY mr.id DESC
@@ -414,6 +420,11 @@ def external_payment_callback(
         raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": str(exc)})
 
     idem_key = request.headers.get("Idempotency-Key", "").strip()
+    if not idem_key:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "IDEMPOTENCY_KEY_REQUIRED", "message": "Header Idempotency-Key wajib diisi."},
+        )
     canon = {
         "batch_code": batch_code,
         "payment_status": effective_status,
@@ -1257,8 +1268,3 @@ def list_integration_logs(limit: int = Query(default=50, ge=1, le=200)) -> list[
     return [dict(r) for r in rows]
 
 
-@router.delete("/api/v1/integration/logs", tags=["Internal HRM - Integration Hub"])
-def clear_integration_logs() -> dict[str, Any]:
-    with db_session() as conn:
-        conn.execute("DELETE FROM integration_logs")
-    return {"message": "Log integrasi dibersihkan"}

@@ -1,6 +1,7 @@
 """Simulator Kasar Kelompok 8: Sistem SCM (Supply Chain / Operasional) (Port 5003)."""
 import html
 import os
+import uuid
 from typing import Any
 
 import uvicorn
@@ -76,6 +77,7 @@ def ui_request_manpower(
         "/api/v1/external/manpower-requests",
         "kel8_scm",
         "secret-kel8-scm",
+        extra_headers={"Idempotency-Key": f"manpower-request:scm-mock-{uuid.uuid4().hex}"},
         json_body={
             "requester_system": "SCM",
             "position_title": position_title,
