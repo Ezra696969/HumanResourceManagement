@@ -24,7 +24,9 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
    - **Kelompok 2 (Keuangan):** `client_id = "kel2_keuangan"`, `client_secret = "secret-kel2-keuangan"`
    - **Kelompok 7 (CRM):** `client_id = "kel7_crm"`, `client_secret = "secret-kel7-crm"`
    - **Kelompok 8 (SCM):** `client_id = "kel8_scm"`, `client_secret = "secret-kel8-scm"`
-   *(Dapat ditambah/ubah langsung melalui menu **Integration Hub** di Web UI HRM).*
+   *(Dapat ditambah/ubah langsung melalui menu **Integration Hub** di Web UI HRM.)*
+
+   > **Kredensial tidak pernah dibaca balik.** `GET /api/v1/integration/clients` mengembalikan `client_secret: null` dan `client_secret_set: true`; plaintext hanya muncul sekali di respons `POST /api/v1/integration/clients`. Kolom `client_secret` disimpan sebagai hash scrypt, dan `PUT /api/v1/integration/partners/{key}` memperlakukan `client_secret`/`api_key_value` kosong sebagai "pertahankan nilai tersimpan". `client_secret` partner keluar tetap perlu plaintext untuk minta token, jadi hanya diredaksi di API, bukan di-hash.
 
 2. **Header Standar Permintaan & Pelacakan:**
    ```http

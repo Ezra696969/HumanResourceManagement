@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from hrm_app.auth import hash_secret
 from hrm_app.database import db_session, init_schema
 
 THEME_PRESETS: dict[str, dict[str, Any]] = {
@@ -378,7 +379,7 @@ def seed_database(
                     INSERT INTO api_clients (client_id, client_secret, partner_name, allowed_scopes, is_active, created_at)
                     VALUES (?, ?, ?, ?, 1, ?)
                     """,
-                    (cid, csec, pname, scopes, now),
+                    (cid, hash_secret(csec), pname, scopes, now),
                 )
 
     return {"seeded": True, "theme_key": theme_key, "company_name": preset["company_name"]}

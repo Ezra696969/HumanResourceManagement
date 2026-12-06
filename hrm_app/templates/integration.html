@@ -199,7 +199,10 @@ function openPartnerModal(key) {
   document.getElementById("pm-auth").value = p.auth_type;
   document.getElementById("pm-token-ep").value = p.token_endpoint;
   document.getElementById("pm-cid").value = p.auth_type === "API_KEY" ? p.api_key_header : p.client_id;
-  document.getElementById("pm-csec").value = p.auth_type === "API_KEY" ? p.api_key_value : p.client_secret;
+  // Kredensial tidak pernah dikirim ke browser; kosong = pertahankan nilai tersimpan.
+  document.getElementById("pm-csec").value = "";
+  document.getElementById("pm-csec").placeholder = p.client_secret_set || p.api_key_value_set
+    ? "Tersimpan; isi hanya untuk mengganti" : "Belum diatur";
   document.getElementById("pm-endpoints").value = JSON.stringify(p.endpoints, null, 2);
   document.getElementById("pm-mapping").value = JSON.stringify(p.field_mapping, null, 2);
   openModal("partner-modal");
@@ -263,7 +266,7 @@ async function loadInboundClients() {
   document.getElementById("clients-body").innerHTML = rows.map(c => `
     <tr>
       <td class="p-2.5 font-mono font-semibold text-slate-900">${esc(c.client_id)}</td>
-      <td class="p-2.5 font-mono text-slate-600">${esc(c.client_secret)}</td>
+      <td class="p-2.5 font-mono text-slate-400">${c.client_secret_set ? "tersimpan (hash)" : "-"}</td>
       <td class="p-2.5">${esc(c.partner_name)}</td>
       <td class="p-2.5 font-mono">${esc(c.allowed_scopes)}</td>
       <td class="p-2.5 text-right">

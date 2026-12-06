@@ -1,4 +1,6 @@
 """Mekanisme autentikasi token Bearer (gaya OAuth2 client_credentials) dan pencatatan log inbound."""
+import hashlib
+import hmac
 import secrets
 import time
 from datetime import datetime
@@ -49,8 +51,25 @@ def record_integration_log(
         )
 
 
+def hash_secret(secret: str) -> str:
+    """Hash kredensial masuk yang hanya perlu diverifikasi. Format: scrypt$<salt_hex>$<hash_hex>."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(secret.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def verify_secret(secret: str, stored: str) -> bool:
+    """Terima hash scrypt; nilai lama non-hash (data seed sebelum migrasi) dibandingkan apa adanya."""
+    if not stored.startswith("scrypt$"):
+        return hmac.compare_digest(stored.encode("utf-8"), secret.encode("utf-8"))
+    _, salt_hex, digest_hex = stored.split("$", 2)
+    digest = hashlib.scrypt(secret.encode("utf-8"), salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1)
+    return hmac.compare_digest(digest.hex(), digest_hex)
+
+
 def issue_access_token(client_id: str, client_secret: str) -> dict[str, Any]:
-    """Memvalidasi client_id & client_secret pada tabel api_clients dan menerbitkan Bearer token."""
+    """Memvalidasi client_id & client_secret pada tabel api_clients dan menerbitkan Bearer token.
+    Kolom client_secret menyimpan hash scrypt; plaintext hanya dikirim sekali saat client dibuat."""
     with db_session() as conn:
         row = conn.execute(
             "SELECT client_id, client_secret, partner_name, allowed_scopes, is_active "
@@ -68,7 +87,7 @@ def issue_access_token(client_id: str, client_secret: str) -> dict[str, Any]:
             detail="Kredensial client tidak valid atau nonaktif",
         )
 
-    if not secrets.compare_digest(row["client_secret"].encode("utf-8"), client_secret.encode("utf-8")):
+    if not verify_secret(client_secret, row["client_secret"]):
         record_integration_log(
             "INBOUND", client_id, "POST", "/oauth/token",
             401, 0, f"client_id={client_id}", "client_secret salah", False,
