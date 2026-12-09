@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from hrm_app.auth import get_current_partner, hash_secret, issue_access_token, record_integration_log
+from hrm_app.auth import get_current_partner, hash_secret, issue_access_token, record_integration_log, require_scope
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
 from hrm_app.schemas import (
@@ -119,13 +119,16 @@ def external_list_employees(
     request: Request,
     role: Optional[str] = Query(default=None, description="Filter integration_role: CRM_SALES (atau sales), SCM_OPS (atau ops), INTERNAL, FINANCE"),
     status_filter: Optional[str] = Query(default="AKTIF", alias="status"),
-    partner: dict[str, Any] = Depends(get_current_partner),
+    k3_valid: Optional[bool] = Query(default=None, description="Filter sertifikat K3: true = k3_expiry_date >= hari ini, false = kedaluwarsa/belum ada"),
+    partner: dict[str, Any] = Depends(require_scope("read")),
 ) -> dict[str, Any]:
     """[Untuk CRM Kel. 7 & SCM Kel. 8] Mengambil daftar karyawan terotorisasi beserta cost_center."""
     normalized_role = _normalize_external_role(role)
+    today = date.today().isoformat()
     sql = """
         SELECT e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
-               d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status
+               d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status,
+               e.k3_expiry_date
         FROM employees e
         JOIN departments d ON d.id = e.department_id
         WHERE 1=1
@@ -137,16 +140,23 @@ def external_list_employees(
     if status_filter:
         sql += " AND e.status = ?"
         params.append(status_filter)
+    if k3_valid is True:
+        sql += " AND e.k3_expiry_date IS NOT NULL AND e.k3_expiry_date >= ?"
+        params.append(today)
+    elif k3_valid is False:
+        sql += " AND COALESCE(e.k3_expiry_date >= ?, 0) = 0"
+        params.append(today)
     sql += " ORDER BY e.employee_code"
 
     with db_session() as conn:
         rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
     for r in rows:
         r["assignable"] = r["status"] == "AKTIF"
+        r["k3_valid"] = bool(r.get("k3_expiry_date")) and r["k3_expiry_date"] >= today
 
     record_integration_log(
         "INBOUND", partner["client_id"], "GET", str(request.url.path), 200, 2,
-        f"role={normalized_role}, status={status_filter}",
+        f"role={normalized_role}, status={status_filter}, k3_valid={k3_valid}",
         f"Mengembalikan {len(rows)} karyawan", True,
     )
     return {"total": len(rows), "requested_by": partner["client_id"], "items": rows}
@@ -156,14 +166,16 @@ def external_list_employees(
 def external_get_employee(
     employee_code: str,
     request: Request,
-    partner: dict[str, Any] = Depends(get_current_partner),
+    k3_valid: Optional[bool] = Query(default=None, description="Filter sertifikat K3: true = valid, false = kedaluwarsa/belum ada"),
+    partner: dict[str, Any] = Depends(require_scope("read")),
 ) -> dict[str, Any]:
     """[Untuk Mitra] Mengambil profil satu karyawan berdasarkan kode_karyawan (mis. EMP-001)."""
     with db_session() as conn:
         row = conn.execute(
             """
             SELECT e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
-                   d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status
+                   d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status,
+                   e.k3_expiry_date
             FROM employees e
             JOIN departments d ON d.id = e.department_id
             WHERE e.employee_code = ?
@@ -178,6 +190,13 @@ def external_get_employee(
             raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
         enriched = dict(row)
         enriched["assignable"] = enriched["status"] == "AKTIF"
+        enriched["k3_valid"] = bool(enriched.get("k3_expiry_date")) and enriched["k3_expiry_date"] >= date.today().isoformat()
+        if k3_valid is not None and enriched["k3_valid"] != k3_valid:
+            record_integration_log(
+                "INBOUND", partner["client_id"], "GET", str(request.url.path), 404, 1,
+                employee_code, "Karyawan tidak lolos filter k3_valid", False,
+            )
+            raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
 
     record_integration_log(
         "INBOUND", partner["client_id"], "GET", str(request.url.path), 200, 1,
@@ -186,11 +205,12 @@ def external_get_employee(
     return enriched
 
 
+
 @router.post("/api/v1/external/manpower-requests", status_code=201, tags=["External Integration API (Mitra)"])
 def external_create_manpower_request(
     payload: ManpowerRequestCreate,
     request: Request,
-    partner: dict[str, Any] = Depends(get_current_partner),
+    partner: dict[str, Any] = Depends(require_scope("write")),
 ) -> dict[str, Any]:
     """[Untuk SCM Kel. 8 / CRM Kel. 7] Mengajukan permintaan penambahan tenaga kerja ke HRM dengan Idempotency-Key."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -308,7 +328,7 @@ def external_create_manpower_request(
 @router.get("/api/v1/external/manpower-requests", tags=["External Integration API (Mitra)"])
 def external_list_manpower_requests(
     request: Request,
-    partner: dict[str, Any] = Depends(get_current_partner),
+    partner: dict[str, Any] = Depends(require_scope("read")),
 ) -> dict[str, Any]:
     """[Untuk Mitra] Melihat status permintaan tenaga kerja yang diajukan ke HRM."""
     with db_session() as conn:
@@ -781,14 +801,14 @@ def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
                 INSERT INTO employees (
                     employee_code, full_name, email, phone, department_id, position_title,
                     employment_type, integration_role, status, join_date, base_salary,
-                    fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, k3_expiry_date, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     emp_code, payload.full_name, payload.email, payload.phone, payload.department_id,
                     payload.position_title, payload.employment_type, payload.integration_role, payload.status,
                     payload.join_date, payload.base_salary, payload.fixed_allowance, payload.overtime_rate,
-                    payload.bank_name, payload.bank_account, payload.leave_quota, payload.notes, now,
+                    payload.bank_name, payload.bank_account, payload.leave_quota, payload.k3_expiry_date, payload.notes, now,
                 ),
             )
             new_id = int(cur.lastrowid)

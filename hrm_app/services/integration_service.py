@@ -396,10 +396,7 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         "total_net_minor": sum(line["net_salary_minor"] for line in lines),
         "lines": lines,
     }
-    if str(payroll_run.get("status") or "").upper() == "REJECTED":
-        idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}:retry-{int(time.time())}"
-    else:
-        idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
+    idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
     ok, code, data, partner = _call_partner(
         "keuangan",
         "POST",
@@ -408,6 +405,10 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         extra_headers={"Idempotency-Key": idem_key},
     )
     if not ok:
+        if code == 409:
+            # Sudah ada di Keuangan (IDEMPOTENCY_CONFLICT/PAYROLL_EXISTS): sinkronkan status, jangan kirim ulang dengan key baru.
+            synced = poll_payroll_status_from_finance(payroll_run["batch_code"])
+            return {"success": bool(synced.get("success")), "status_code": code, "error": data, "synced": synced}
         return {"success": False, "status_code": code, "error": data}
 
     fmap = partner["field_mapping"]
