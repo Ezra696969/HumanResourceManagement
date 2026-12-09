@@ -33,11 +33,7 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
             ("EMP-007", "Kevin Hartono", "kevin.hartono@nusantaradigital.id", "081230001007", "ENG", "QA Automation Engineer", "KONTRAK", "INTERNAL", "AKTIF", "2025-01-15", 8800000, 1000000, 55000, "BCA", "5210077219", "Pengujian API & regression suite"),
             ("EMP-008", "Clara Devina", "clara.devina@nusantaradigital.id", "081230001008", "FIN", "Payroll & Tax Specialist", "TETAP", "FINANCE", "AKTIF", "2023-11-01", 9800000, 1500000, 65000, "Mandiri", "1400077231", "Verifikasi beban gaji & rekonsiliasi PPh21"),
         ],
-        "certifications": [
-            ("EMP-002", "AWS Solutions Architect Associate", "Amazon Web Services", "2025-03-10", "2028-03-10", "VALID"),
-            ("EMP-003", "Certified Kubernetes Administrator (CKA)", "CNCF", "2025-07-01", "2028-07-01", "VALID"),
-            ("EMP-004", "Enterprise SaaS Consultative Selling", "Sandler Training", "2024-11-15", "2027-11-15", "VALID"),
-        ],
+        "certifications": [],
         "manpower": ("MR-2026-001", "SCM", "DLV", "Cloud Asset & Vendor Analyst", 1, 9000000, "Peningkatan pengadaan lisensi & server klien kuartal IV"),
         "applicant": ("Fajar Nugroho", "fajar.n@mail.id", "081355667788", "Procurement IT, Vendor SLA, Cloud FinOps", "INTERVIEW"),
     },
@@ -46,31 +42,27 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "industry_label": "Manufaktur Komponen Otomotif & OEM",
         "description": (
             "PT Panata Jaya Mandiri adalah perusahaan manufaktur komponen otomotif OEM dengan fokus "
-            "pengelolaan upah buruh pabrik per cost center, shift & lembur lini produksi, sertifikasi K3, "
+            "pengelolaan upah buruh pabrik per cost center, shift & lembur lini produksi, "
             "gudang bahan baku & penerimaan barang 3-way match (SCM/Keuangan), serta akun pelanggan OEM (CRM)."
         ),
         "departments": [
-            ("HRD", "Human Resources & K3", "CC-100", "Manajemen SDM pabrik, shift kerja, sertifikasi K3, dan payroll."),
+            ("HRD", "Human Resources & People Ops", "CC-100", "Manajemen SDM pabrik, shift kerja, dan payroll."),
             ("PRD", "Produksi Komponen Otomotif", "CC-200", "Lini produksi stamping/CNC otomotif, pencatatan upah buruh pabrik per cost center, dan quality control."),
             ("SCM", "Warehouse, Logistik & Procurement", "CC-300", "Gudang bahan baku otomotif, Goods Receipt (GR) PO 3-way match, dan pengiriman OEM."),
             ("SLS", "B2B Sales & OEM Account (CRM)", "CC-400", "Penjualan komponen otomotif ke customer OEM dan distributor (termin & komisi)."),
             ("FIN", "Finance, Treasury & Cost Accounting", "CC-500", "Three-way match AP (PO/GR/Invoice), aging piutang OEM, dan pembayaran gaji per cost center."),
         ],
         "employees": [
-            ("EMP-001", "Hendra Gunawan", "hendra.gunawan@panatajayamandiri.co.id", "081240002001", "HRD", "HR & Industrial Relations Manager", "TETAP", "INTERNAL", "AKTIF", "2022-04-01", 11500000, 2000000, 70000, "BCA", "5310011221", "Pengelola hubungan industrial, K3, & payroll pabrik"),
+            ("EMP-001", "Hendra Gunawan", "hendra.gunawan@panatajayamandiri.co.id", "081240002001", "HRD", "HR & Industrial Relations Manager", "TETAP", "INTERNAL", "AKTIF", "2022-04-01", 11500000, 2000000, 70000, "BCA", "5310011221", "Pengelola hubungan industrial & payroll pabrik"),
             ("EMP-002", "Budi Santoso", "budi.santoso@panatajayamandiri.co.id", "081240002002", "PRD", "Supervisor Lini Produksi Otomotif", "TETAP", "SCM_OPS", "AKTIF", "2022-08-12", 9500000, 1800000, 65000, "BRI", "0038122331", "Pengawas target output OEM & shift operator mesin (CC-200)"),
-            ("EMP-003", "Slamet Riyadi", "slamet.riyadi@panatajayamandiri.co.id", "081240002003", "PRD", "Operator Mesin Stamping & CNC Senior", "TETAP", "SCM_OPS", "AKTIF", "2023-03-01", 6800000, 1200000, 50000, "BRI", "0038199442", "Buruh pabrik lini otomotif + tunjangan shift & K3 (CC-200)"),
+            ("EMP-003", "Slamet Riyadi", "slamet.riyadi@panatajayamandiri.co.id", "081240002003", "PRD", "Operator Mesin Stamping & CNC Senior", "TETAP", "SCM_OPS", "AKTIF", "2023-03-01", 6800000, 1200000, 50000, "BRI", "0038199442", "Buruh pabrik lini otomotif + tunjangan shift (CC-200)"),
             ("EMP-004", "Agus Setiawan", "agus.setiawan@panatajayamandiri.co.id", "081240002004", "SCM", "Kepala Gudang Bahan Baku & Receiving", "TETAP", "SCM_OPS", "AKTIF", "2023-01-20", 8200000, 1500000, 55000, "Mandiri", "1410088123", "Penanggung jawab stok gudang & Goods Receipt (GR) SCM (CC-300)"),
             ("EMP-005", "Rina Marlina", "rina.marlina@panatajayamandiri.co.id", "081240002005", "SLS", "OEM Key Account Sales Lead", "TETAP", "CRM_SALES", "AKTIF", "2023-07-01", 8800000, 1500000, 55000, "BCA", "5310044112", "Penjualan kontrak komponen ke customer OEM (komisi CRM)"),
             ("EMP-006", "Doni Saputra", "doni.saputra@panatajayamandiri.co.id", "081240002006", "SLS", "OEM & Distributor Account Executive", "KONTRAK", "CRM_SALES", "AKTIF", "2024-05-10", 7200000, 1200000, 48000, "BNI", "0441234561", "Akuisisi distributor & pemantauan termin OEM area Jawa (komisi CRM)"),
-            ("EMP-007", "Taufik Hidayat", "taufik.h@panatajayamandiri.co.id", "081240002007", "PRD", "Quality Control (IATF/ISO) & K3 Inspector", "TETAP", "INTERNAL", "AKTIF", "2024-02-01", 7500000, 1300000, 52000, "BCA", "5310099812", "Inspeksi standar mutu komponen otomotif & K3"),
+            ("EMP-007", "Taufik Hidayat", "taufik.h@panatajayamandiri.co.id", "081240002007", "PRD", "Quality Control (IATF/ISO) Inspector", "TETAP", "INTERNAL", "AKTIF", "2024-02-01", 7500000, 1300000, 52000, "BCA", "5310099812", "Inspeksi standar mutu komponen otomotif"),
             ("EMP-008", "Maya Sari", "maya.sari@panatajayamandiri.co.id", "081240002008", "FIN", "Payroll & Cost Center Accounting Staff", "TETAP", "FINANCE", "AKTIF", "2023-10-15", 8000000, 1200000, 50000, "Mandiri", "1410055612", "Rekonsiliasi upah buruh per cost center & dukungan 3-way match Keuangan"),
         ],
-        "certifications": [
-            ("EMP-003", "Sertifikasi Operator CNC/Stamping & Keselamatan Mesin", "BNSP Kemnaker", "2025-01-20", "2028-01-20", "VALID"),
-            ("EMP-007", "Ahli K3 Umum Sertifikasi Kemnaker", "Kemnaker RI", "2024-09-10", "2027-09-10", "VALID"),
-            ("EMP-004", "Certified Warehouse & Forklift Safety", "Kemnaker RI", "2025-04-05", "2028-04-05", "VALID"),
-        ],
+        "certifications": [],
         "manpower": ("MR-2026-001", "SCM", "SCM", "Operator Gudang & Receiving Material Otomotif", 2, 6500000, "Lonjakan batch komponen otomotif OEM & proses Goods Receipt gudang"),
         "applicant": ("Wahyu Prasetyo", "wahyu.p@mail.id", "081377889900", "Manajemen Gudang, Forklift SIO, Goods Receipt & Stock Opname", "INTERVIEW"),
     },
@@ -98,13 +90,9 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
             ("EMP-007", "Galih Pratama", "galih.pratama@cakrawalatelko.id", "081250003007", "NOC", "Fiber Optic Splicing Specialist", "KONTRAK", "SCM_OPS", "AKTIF", "2025-01-05", 7400000, 1300000, 55000, "BCA", "5410033445", "Penyambungan backbone fiber antar-kota"),
             ("EMP-008", "Siska Amelia", "siska.amelia@cakrawalatelko.id", "081250003008", "FIN", "Payroll & Treasury Analyst", "TETAP", "FINANCE", "AKTIF", "2023-09-15", 9200000, 1500000, 60000, "Mandiri", "1420066554", "Rekonsiliasi tunjangan lapangan & pembayaran gaji"),
         ],
-        "certifications": [
-            ("EMP-003", "Sertifikasi K3 Bekerja di Ketinggian (TKPK)", "Kemnaker RI", "2025-02-14", "2028-02-14", "VALID"),
-            ("EMP-002", "Cisco Certified Network Professional (CCNP)", "Cisco", "2024-08-20", "2027-08-20", "VALID"),
-            ("EMP-007", "Certified Fiber Optic Technician (CFOT)", "FOA", "2025-05-01", "2028-05-01", "VALID"),
-        ],
+        "certifications": [],
         "manpower": ("MR-2026-001", "SCM", "NOC", "Teknisi Lapangan Pemeliharaan BTS Regional", 2, 8000000, "Ekspansi site 5G & peningkatan kebutuhan maintenance perangkat SCM"),
-        "applicant": ("Arif Rahman", "arif.rahman@mail.id", "081399001122", "Fiber Optic, BTS Maintenance, K3 Ketinggian", "INTERVIEW"),
+        "applicant": ("Arif Rahman", "arif.rahman@mail.id", "081399001122", "Fiber Optic, BTS Maintenance", "INTERVIEW"),
     },
 }
 

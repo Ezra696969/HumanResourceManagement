@@ -117,24 +117,6 @@
     </form>
   </div>
 </div>
-
-<!-- Modal Sertifikasi Karyawan -->
-<div id="cert-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-xl max-w-xl w-full p-6 shadow-xl">
-    <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-      <h3 class="font-bold text-lg" id="cert-modal-title">Sertifikasi & Skill</h3>
-      <button onclick="closeModal('cert-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
-    </div>
-    <div id="cert-list" class="space-y-2 mb-4 max-h-52 overflow-y-auto text-sm"></div>
-    <form onsubmit="saveCertification(event)" class="grid grid-cols-2 gap-3 text-sm pt-3 border-t border-slate-200">
-      <input type="hidden" id="cert-emp-id" />
-      <input id="cert-name" required placeholder="Nama Sertifikasi / Skill" class="col-span-2 border border-slate-300 rounded-lg px-3 py-2" />
-      <input id="cert-issuer" required placeholder="Penerbit (mis. AWS / Kemnaker)" class="border border-slate-300 rounded-lg px-3 py-2" />
-      <input id="cert-issued" required type="date" value="2026-01-15" class="border border-slate-300 rounded-lg px-3 py-2" />
-      <button type="submit" class="col-span-2 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold">+ Tambah Sertifikasi</button>
-    </form>
-  </div>
-</div>
 {% endblock %}
 
 {% block scripts %}
@@ -182,7 +164,6 @@ async function loadEmployees() {
       </td>
       <td class="p-3">${statusBadge(e.status)}</td>
       <td class="p-3 text-right whitespace-nowrap space-x-1">
-        <button onclick="openCertModal(${e.id}, '${esc(e.full_name)}')" class="px-2.5 py-1 text-xs rounded border border-slate-300 hover:bg-slate-100">Sertifikasi</button>
         <button onclick="openEmployeeModal(${e.id})" class="px-2.5 py-1 text-xs rounded border border-blue-300 text-blue-700 hover:bg-blue-50">Edit</button>
         ${e.status !== 'NONAKTIF' ? `<button onclick="deactivateEmp(${e.id}, '${esc(e.full_name)}')" class="px-2.5 py-1 text-xs rounded border border-rose-300 text-rose-700 hover:bg-rose-50">Nonaktifkan</button>` : ''}
       </td>
@@ -264,58 +245,6 @@ async function deactivateEmp(id, name) {
   } catch (err) {
     showToast(err.message, "error");
   }
-}
-
-async function openCertModal(empId, fullName) {
-  document.getElementById("cert-emp-id").value = empId;
-  document.getElementById("cert-modal-title").textContent = `Sertifikasi: ${fullName}`;
-  await refreshCertList(empId);
-  openModal("cert-modal");
-}
-
-async function refreshCertList(empId) {
-  const certs = await apiFetch(`/api/v1/employees/${empId}/certifications`);
-  const box = document.getElementById("cert-list");
-  if (!certs.length) {
-    box.innerHTML = `<div class="text-slate-400 text-center py-3">Belum ada data sertifikasi.</div>`;
-    return;
-  }
-  box.innerHTML = certs.map(c => `
-    <div class="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 bg-slate-50">
-      <div>
-        <div class="font-semibold text-slate-800">${esc(c.cert_name)}</div>
-        <div class="text-xs text-slate-500">${esc(c.issuer)} · Terbit ${esc(c.issued_date)}</div>
-      </div>
-      <button onclick="deleteCert(${c.id}, ${empId})" class="text-xs text-rose-600 hover:underline">Hapus</button>
-    </div>
-  `).join("");
-}
-
-async function saveCertification(ev) {
-  ev.preventDefault();
-  const empId = Number(document.getElementById("cert-emp-id").value);
-  try {
-    await apiFetch("/api/v1/certifications", {
-      method: "POST",
-      body: JSON.stringify({
-        employee_id: empId,
-        cert_name: document.getElementById("cert-name").value.trim(),
-        issuer: document.getElementById("cert-issuer").value.trim(),
-        issued_date: document.getElementById("cert-issued").value,
-      }),
-    });
-    document.getElementById("cert-name").value = "";
-    document.getElementById("cert-issuer").value = "";
-    showToast("Sertifikasi ditambahkan");
-    await refreshCertList(empId);
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-}
-
-async function deleteCert(certId, empId) {
-  await apiFetch(`/api/v1/certifications/${certId}`, { method: "DELETE" });
-  await refreshCertList(empId);
 }
 
 initEmployeesPage();

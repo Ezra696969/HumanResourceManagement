@@ -14,7 +14,6 @@ from hrm_app.schemas import (
     ApplicantCreate,
     ApplicantStageUpdate,
     AttendanceCreate,
-    CertificationCreate,
     EmployeeCreate,
     EmployeeUpdate,
     InboundClientCreate,
@@ -61,76 +60,6 @@ def _normalize_external_role(role: Optional[str]) -> Optional[str]:
         "OPS": "SCM_OPS",
     }
     return aliases.get(normalized, normalized)
-
-
-def _compute_k3_summary(certs: list[dict[str, Any]], emp_status: str, today: str) -> dict[str, Any]:
-    """Menghitung status validitas sertifikasi K3 dan kelayakan penugasan (gate SCM)."""
-    today_d = date.fromisoformat(today)
-    has_expired = False
-    has_expiring_soon = False
-    has_valid = False
-
-    for c in certs:
-        exp_str = str(c.get("expiry_date") or "").strip()
-        exp_past = False
-        exp_soon = False
-        if exp_str:
-            try:
-                exp_d = date.fromisoformat(exp_str)
-                days_left = (exp_d - today_d).days
-                if days_left < 0:
-                    exp_past = True
-                elif days_left <= 30:
-                    exp_soon = True
-            except ValueError:
-                pass
-        if str(c.get("status", "")).upper() == "EXPIRED" or exp_past:
-            has_expired = True
-        elif exp_soon:
-            has_expiring_soon = True
-        else:
-            has_valid = True
-
-    if has_expired:
-        k3_status = "EXPIRED"
-    elif has_expiring_soon:
-        k3_status = "EXPIRING_SOON"
-    elif has_valid:
-        k3_status = "VALID"
-    else:
-        k3_status = "NONE"
-
-    k3_valid = k3_status in ("VALID", "EXPIRING_SOON")
-    assignable = emp_status == "AKTIF" and k3_status != "EXPIRED"
-    return {
-        "k3_status": k3_status,
-        "k3_valid": k3_valid,
-        "assignable": assignable,
-        "certifications_count": len(certs),
-    }
-
-
-def _attach_k3_metadata(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Melampirkan status sertifikasi K3 ke daftar record karyawan eksternal."""
-    if not rows:
-        return rows
-    emp_ids = [r["id"] for r in rows]
-    placeholders = ",".join("?" for _ in emp_ids)
-    cert_rows = conn.execute(
-        f"SELECT * FROM certifications WHERE employee_id IN ({placeholders})",
-        emp_ids,
-    ).fetchall()
-    certs_by_emp: dict[int, list[dict[str, Any]]] = {}
-    for c in cert_rows:
-        certs_by_emp.setdefault(c["employee_id"], []).append(dict(c))
-
-    today = datetime.now().strftime("%Y-%m-%d")
-    enriched = []
-    for r in rows:
-        emp_id = r.pop("id")
-        r.update(_compute_k3_summary(certs_by_emp.get(emp_id, []), r["status"], today))
-        enriched.append(r)
-    return enriched
 
 
 def _next_code(conn: sqlite3.Connection, table: str, col: str, prefix: str, width: int = 3) -> str:
@@ -189,13 +118,12 @@ def external_list_employees(
     request: Request,
     role: Optional[str] = Query(default=None, description="Filter integration_role: CRM_SALES (atau sales), SCM_OPS (atau ops), INTERNAL, FINANCE"),
     status_filter: Optional[str] = Query(default="AKTIF", alias="status"),
-    k3_valid: Optional[bool] = Query(default=None, description="Filter karyawan dengan sertifikasi K3 tidak expired (true/false)"),
     partner: dict[str, Any] = Depends(get_current_partner),
 ) -> dict[str, Any]:
-    """[Untuk CRM Kel. 7 & SCM Kel. 8] Mengambil daftar karyawan terotorisasi beserta cost_center dan status K3."""
+    """[Untuk CRM Kel. 7 & SCM Kel. 8] Mengambil daftar karyawan terotorisasi beserta cost_center."""
     normalized_role = _normalize_external_role(role)
     sql = """
-        SELECT e.id, e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
+        SELECT e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
                d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status
         FROM employees e
         JOIN departments d ON d.id = e.department_id
@@ -211,14 +139,13 @@ def external_list_employees(
     sql += " ORDER BY e.employee_code"
 
     with db_session() as conn:
-        raw_rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
-        rows = _attach_k3_metadata(conn, raw_rows)
-    if k3_valid is not None:
-        rows = [r for r in rows if r["k3_valid"] == k3_valid]
+        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    for r in rows:
+        r["assignable"] = r["status"] == "AKTIF"
 
     record_integration_log(
         "INBOUND", partner["client_id"], "GET", str(request.url.path), 200, 2,
-        f"role={normalized_role}, status={status_filter}, k3_valid={k3_valid}",
+        f"role={normalized_role}, status={status_filter}",
         f"Mengembalikan {len(rows)} karyawan", True,
     )
     return {"total": len(rows), "requested_by": partner["client_id"], "items": rows}
@@ -230,11 +157,11 @@ def external_get_employee(
     request: Request,
     partner: dict[str, Any] = Depends(get_current_partner),
 ) -> dict[str, Any]:
-    """[Untuk Mitra] Mengambil profil satu karyawan berdasarkan kode_karyawan (mis. EMP-001) beserta status K3."""
+    """[Untuk Mitra] Mengambil profil satu karyawan berdasarkan kode_karyawan (mis. EMP-001)."""
     with db_session() as conn:
         row = conn.execute(
             """
-            SELECT e.id, e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
+            SELECT e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
                    d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status
             FROM employees e
             JOIN departments d ON d.id = e.department_id
@@ -248,7 +175,8 @@ def external_get_employee(
                 employee_code, "Karyawan tidak ditemukan", False,
             )
             raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
-        enriched = _attach_k3_metadata(conn, [dict(row)])[0]
+        enriched = dict(row)
+        enriched["assignable"] = enriched["status"] == "AKTIF"
 
     record_integration_log(
         "INBOUND", partner["client_id"], "GET", str(request.url.path), 200, 1,
@@ -756,41 +684,6 @@ def deactivate_or_delete_employee(emp_id: int) -> dict[str, Any]:
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
     return {"message": "Status karyawan diubah menjadi NONAKTIF", "id": emp_id}
-
-
-@router.get("/api/v1/employees/{emp_id}/certifications", tags=["Internal HRM - Karyawan"])
-def list_employee_certifications(emp_id: int) -> list[dict[str, Any]]:
-    with db_session() as conn:
-        rows = conn.execute(
-            "SELECT * FROM certifications WHERE employee_id = ? ORDER BY id DESC", (emp_id,)
-        ).fetchall()
-    return [dict(r) for r in rows]
-
-
-@router.post("/api/v1/certifications", status_code=201, tags=["Internal HRM - Karyawan"])
-def add_certification(payload: CertificationCreate) -> dict[str, Any]:
-    with db_session() as conn:
-        try:
-            cur = conn.execute(
-                """
-                INSERT INTO certifications (employee_id, cert_name, issuer, issued_date, expiry_date, status)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (payload.employee_id, payload.cert_name, payload.issuer, payload.issued_date, payload.expiry_date, payload.status),
-            )
-            row = conn.execute("SELECT * FROM certifications WHERE id = ?", (cur.lastrowid,)).fetchone()
-        except sqlite3.IntegrityError:
-            raise HTTPException(status_code=400, detail="employee_id tidak valid")
-    return dict(row)
-
-
-@router.delete("/api/v1/certifications/{cert_id}", tags=["Internal HRM - Karyawan"])
-def delete_certification(cert_id: int) -> dict[str, Any]:
-    with db_session() as conn:
-        cur = conn.execute("DELETE FROM certifications WHERE id = ?", (cert_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Sertifikasi tidak ditemukan")
-    return {"deleted": cert_id}
 
 
 # ==============================================================================
