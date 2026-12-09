@@ -402,7 +402,7 @@ def test_contract_headers_error_envelope_and_k3_gate(hrm_client: TestClient):
     assert unauth_body["error"]["request_id"] == "req-err-401"
     assert "detail" in unauth_body
 
-    # 2. Switch ke manufaktur & cek daftar karyawan eksternal tanpa K3 serta alias role=sales
+    # 2. Switch ke manufaktur & cek daftar karyawan eksternal (k3_valid/k3_expiry_date ikut) serta alias role=sales
     sw = hrm_client.post("/api/v1/system/switch-theme", json={"theme_key": "manufaktur", "preserve_partners": True})
     assert sw.status_code == 200
 
@@ -419,7 +419,21 @@ def test_contract_headers_error_envelope_and_k3_gate(hrm_client: TestClient):
     assert ext_emp3["cost_center"] == "CC-200"
     assert ext_emp3["assignable"] is True
     assert "k3_status" not in ext_emp3
-    assert "k3_valid" not in ext_emp3
+    assert ext_emp3["k3_valid"] is True
+    assert ext_emp3["k3_expiry_date"] == "2029-12-31"
+
+    # Filter k3_valid: EMP-003 (2029-12-31) valid, EMP-004 (2025-06-30) kedaluwarsa
+    ops_valid = hrm_client.get("/api/v1/external/employees?role=SCM_OPS&k3_valid=true", headers=headers).json()["items"]
+    valid_codes = {it["employee_code"] for it in ops_valid}
+    assert "EMP-003" in valid_codes
+    assert "EMP-004" not in valid_codes
+    assert all(it["k3_valid"] is True for it in ops_valid)
+
+    ops_invalid = hrm_client.get("/api/v1/external/employees?role=SCM_OPS&k3_valid=false", headers=headers).json()["items"]
+    invalid_codes = {it["employee_code"] for it in ops_invalid}
+    assert "EMP-004" in invalid_codes
+    assert "EMP-003" not in invalid_codes
+    assert all(it["k3_valid"] is False for it in ops_invalid)
 
     # Alias role=sales wajib mengembalikan CRM_SALES
     sales_alias = hrm_client.get("/api/v1/external/employees?role=sales", headers=headers)
