@@ -448,6 +448,25 @@ def poll_payroll_status_from_finance(batch_code: str) -> dict[str, Any]:
         path_params={"run_id": batch_code, "batch_code": batch_code},
     )
     if not ok:
+        if code == 404:
+            # Selama approval PENDING accrual belum terposting di Keuangan (404 wajar):
+            # laporkan PENDING_APPROVAL, jangan gagalkan sinkronisasi di UI.
+            with db_session() as conn:
+                run = conn.execute(
+                    "SELECT finance_batch_ref FROM payroll_runs WHERE batch_code = ?",
+                    (batch_code,),
+                ).fetchone()
+            fin_ref = str(run["finance_batch_ref"] or "") if run else ""
+            if fin_ref.startswith("APR-"):
+                return {
+                    "success": True,
+                    "status_code": code,
+                    "batch_code": batch_code,
+                    "remote_status": "PENDING",
+                    "payment_status": "UNPAID",
+                    "local_status": "PENDING_APPROVAL",
+                    "detail": data,
+                }
         return {"success": False, "status_code": code, "error": data}
 
     fmap = partner["field_mapping"]
