@@ -9,10 +9,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/static/js/tw-palette.js?v=2"></script>
-  <link rel="stylesheet" href="/static/css/app.css?v=13" />
+  <link rel="stylesheet" href="/static/css/app.css?v=14" />
   <script>
-    /* Pulihkan status panel modul sebelum render agar tidak berkedip */
-    try { if (localStorage.getItem("hrm.panel") === "collapsed") document.documentElement.classList.add("panel-collapsed"); } catch (e) {}
+    /* Pulihkan status panel modul & mode gelap sebelum render agar tidak berkedip */
+    try {
+      if (localStorage.getItem("hrm.panel") === "collapsed") document.documentElement.classList.add("panel-collapsed");
+      if (localStorage.getItem("hrm.dark") === "1") document.documentElement.classList.add("dark");
+    } catch (e) {}
   </script>
 </head>
 <body class="hr-body">
@@ -114,11 +117,16 @@
         </button>
         <span class="font-semibold truncate hr-mobile-only">{{ mod.title }}</span>
       </div>
-      <div class="hr-panel-company hr-topbar-company">
-        <span class="hr-company-logo">{{ company_initials[:2] | upper }}</span>
-        <div class="min-w-0">
-          <div class="hr-company-name" title="{{ company.company_name }}">{{ company.company_name }}</div>
-          <div class="hr-company-sub">HRM · Kelompok 12</div>
+      <div class="hr-topbar-right">
+        <button type="button" id="dark-mode-toggle" class="hr-theme-btn" onclick="toggleDarkMode()" title="Mode Gelap / Terang" aria-label="Ganti mode gelap atau terang">
+          <span aria-hidden="true">🌙</span><span>Dark</span>
+        </button>
+        <div class="hr-panel-company hr-topbar-company">
+          <span class="hr-company-logo">{{ company_initials[:2] | upper }}</span>
+          <div class="min-w-0">
+            <div class="hr-company-name" title="{{ company.company_name }}">{{ company.company_name }}</div>
+            <div class="hr-company-sub">HRM · Kelompok 12</div>
+          </div>
         </div>
       </div>
     </header>
@@ -156,6 +164,20 @@
       document.querySelectorAll(".hr-panel-link[data-sub]").forEach(a => a.classList.toggle("is-active", a.dataset.sub === key));
       if (isMobileNav()) toggleNav(false);
     }
+    function syncDarkToggle() {
+      const btn = document.getElementById("dark-mode-toggle");
+      if (!btn) return;
+      const isDark = document.documentElement.classList.contains("dark");
+      btn.innerHTML = isDark
+        ? '<span aria-hidden="true">☀️</span><span>Light</span>'
+        : '<span aria-hidden="true">🌙</span><span>Dark</span>';
+    }
+    function toggleDarkMode() {
+      const isDark = document.documentElement.classList.toggle("dark");
+      try { localStorage.setItem("hrm.dark", isDark ? "1" : "0"); } catch (e) {}
+      syncDarkToggle();
+    }
+    syncDarkToggle();
   </script>
   {% block scripts %}{% endblock %}
 </body>

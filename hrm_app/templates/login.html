@@ -9,7 +9,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/static/js/tw-palette.js?v=2"></script>
-  <link rel="stylesheet" href="/static/css/app.css?v=12" />
+  <link rel="stylesheet" href="/static/css/app.css?v=14" />
+  <script>
+    try { if (localStorage.getItem("hrm.dark") === "1") document.documentElement.classList.add("dark"); } catch (e) {}
+  </script>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex items-center justify-center p-6">
   <div class="w-full max-w-sm">
