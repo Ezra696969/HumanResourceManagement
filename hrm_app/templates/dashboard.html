@@ -1,101 +1,102 @@
 {% extends "base.html" %}
+{% block page_header %}{% endblock %}
 {% block content %}
-<div class="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-  <div>
-    <div class="text-xs uppercase tracking-wider text-blue-300 font-semibold">Profil Perusahaan Aktif</div>
-    <h2 class="text-xl font-bold mt-0.5" id="dash-company-name">{{ company.company_name }}</h2>
-    <p class="text-sm text-slate-300 mt-1 max-w-3xl" id="dash-company-desc">{{ company.description }}</p>
-  </div>
-  <div class="flex flex-wrap gap-2">
-    <button onclick="checkAllHealth()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-semibold transition">
-      🔄 Cek Koneksi Kel. 2, 7, 8
-    </button>
-    <a href="/payroll" class="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-semibold transition">
-      💳 Proses Payroll ({{ default_period }})
-    </a>
+<div class="ui-titlebar">
+  <h1 class="ui-page-title">Dashboard Eksekutif</h1>
+  <div class="ui-titlebar-actions">
+    <a href="/payroll" class="ui-btn ui-btn-primary">Proses Payroll ({{ default_period }})</a>
   </div>
 </div>
 
-<!-- KPI Cards -->
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs font-medium text-slate-500">Total Karyawan Aktif</div>
-    <div class="text-2xl font-bold text-slate-900 mt-1" id="kpi-active">-</div>
-    <div class="text-xs text-slate-500 mt-1" id="kpi-roles">CRM: - · SCM: -</div>
+<div class="ui-panel dash-profile">
+  <h2 class="text-lg font-semibold" id="dash-company-name">{{ company.company_name }}</h2>
+</div>
+
+<!-- KPI -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+  <div class="ui-panel dash-kpi">
+    <div class="dash-kpi-label">Karyawan Aktif</div>
+    <div class="dash-kpi-value" id="kpi-active">-</div>
+    <a href="/employees" class="dash-kpi-foot">Cek rincian →</a>
   </div>
-  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs font-medium text-slate-500">Pengajuan Cuti Pending</div>
-    <div class="text-2xl font-bold text-amber-600 mt-1" id="kpi-leaves">-</div>
-    <div class="text-xs text-slate-500 mt-1"><a href="/attendance" class="text-blue-600 hover:underline">Tinjau di Absensi & Cuti →</a></div>
+  <div class="ui-panel dash-kpi">
+    <div class="dash-kpi-label">Tingkat Kehadiran {{ default_period }}</div>
+    <div class="dash-kpi-value" id="kpi-attendance">-</div>
+    <a href="/attendance#kehadiran" class="dash-kpi-foot" id="kpi-attendance-foot">Lihat data kehadiran →</a>
   </div>
-  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs font-medium text-slate-500">Lowongan / Manpower Open</div>
-    <div class="text-2xl font-bold text-blue-600 mt-1" id="kpi-manpower">-</div>
-    <div class="text-xs text-slate-500 mt-1"><a href="/recruitment" class="text-blue-600 hover:underline">Kelola Rekrutmen →</a></div>
+  <div class="ui-panel dash-kpi">
+    <div class="dash-kpi-label">Jam Lembur {{ default_period }}</div>
+    <div class="dash-kpi-value" id="kpi-overtime">-</div>
+    <a href="/attendance#lembur" class="dash-kpi-foot" id="kpi-overtime-foot">Lihat rekap lembur →</a>
   </div>
-  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs font-medium text-slate-500">Payroll Periode {{ default_period }}</div>
-    <div class="text-xl font-bold text-emerald-700 mt-1" id="kpi-payroll-net">Belum dibuat</div>
-    <div class="text-xs text-slate-500 mt-1" id="kpi-payroll-status">Status: -</div>
+  <div class="ui-panel dash-kpi">
+    <div class="dash-kpi-label">Payroll {{ default_period }}</div>
+    <div class="dash-kpi-value text-emerald-700" id="kpi-payroll-net">Belum dibuat</div>
+    <div class="dash-kpi-foot" id="kpi-payroll-status">Status: -</div>
   </div>
 </div>
 
-<!-- Integration Status + Department Breakdown -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-  <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-    <div class="flex items-center justify-between mb-4">
-      <div>
-        <h3 class="font-bold text-slate-900">Status Koneksi Ekosistem (Kel. 2, 7, 8)</h3>
-        <p class="text-xs text-slate-500">Endpoint dapat diubah kapan saja di menu Integration Hub</p>
+<div class="grid grid-cols-1 xl:grid-cols-[1.45fr_1fr] gap-4 items-start">
+  <!-- Perlu tindakan -->
+  <div class="ui-panel">
+    <div class="flex items-center justify-between gap-3 mb-1">
+      <h3 class="font-semibold text-slate-900">Perlu Tindakan</h3>
+      <span id="todo-count" class="ui-count hidden"></span>
+    </div>
+    <p class="text-xs text-slate-500 mb-4">Pengajuan dan pekerjaan HR yang baru masuk atau belum selesai</p>
+    <div id="todo-list" class="dash-todo-list">
+      <div class="text-sm text-slate-400">Memuat...</div>
+    </div>
+  </div>
+
+  <!-- Ringkasan modul -->
+  <div class="space-y-4">
+    <div class="ui-panel">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="font-semibold text-slate-900">Absensi Harian</h3>
+        <a href="/attendance#kehadiran" class="ui-name-link text-xs font-semibold">Buka →</a>
       </div>
-      <a href="/integration" class="text-xs font-semibold text-blue-600 hover:underline">Atur Endpoint →</a>
+      <div class="dash-daynav">
+        <button type="button" class="ui-icon-btn dash-daynav-btn" id="day-prev" onclick="shiftDay(-1)" aria-label="Hari sebelumnya">‹</button>
+        <div class="text-center min-w-0">
+          <div class="font-semibold text-slate-900" id="day-label">-</div>
+          <div class="text-[11px] text-slate-500" id="day-note"></div>
+        </div>
+        <button type="button" class="ui-icon-btn dash-daynav-btn" id="day-next" onclick="shiftDay(1)" aria-label="Hari berikutnya">›</button>
+      </div>
+      <div class="dash-day-grid" id="sum-attendance"></div>
+      <div class="dash-strip" id="day-strip" aria-label="Komposisi kehadiran per hari"></div>
+      <div class="dash-legend">
+        <span><i style="background:#0e9f6e"></i>Hadir</span>
+        <span><i style="background:#f59e0b"></i>Terlambat</span>
+        <span><i style="background:#d4d4d4"></i>Izin/sakit/cuti</span>
+        <span><i style="background:#ef4444"></i>Alpha</span>
+      </div>
     </div>
-    <div class="space-y-3" id="partners-health-list">
-      <div class="text-sm text-slate-400">Memuat status mitra...</div>
-    </div>
-  </div>
-
-  <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-    <h3 class="font-bold text-slate-900 mb-1">Komposisi Departemen & Beban Gaji Tetap</h3>
-    <p class="text-xs text-slate-500 mb-4">Ringkasan SDM aktif per unit organisasi</p>
-    <div class="table-wrap">
-      <table class="w-full text-sm text-left">
-        <thead class="text-xs uppercase text-slate-500 border-b border-slate-200">
-          <tr>
-            <th class="py-2">Kode</th>
-            <th class="py-2">Departemen</th>
-            <th class="py-2 text-right">Karyawan</th>
-            <th class="py-2 text-right">Gaji Tetap/Bln</th>
-          </tr>
-        </thead>
-        <tbody id="dept-breakdown-body" class="divide-y divide-slate-100"></tbody>
-      </table>
+    <div class="ui-panel">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <h3 class="font-semibold text-slate-900">Rekrutmen</h3>
+        <a href="/recruitment" class="ui-name-link text-xs font-semibold">Buka →</a>
+      </div>
+      <div class="dash-mini-grid" id="sum-recruitment"></div>
     </div>
   </div>
 </div>
 
-<!-- Recent Integration Logs -->
-<div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-  <div class="flex items-center justify-between mb-3">
-    <div>
-      <h3 class="font-bold text-slate-900">Jejak Pertukaran Data Terbaru (API Integration Logs)</h3>
-      <p class="text-xs text-slate-500">Log otomatis setiap request masuk (INBOUND) dan keluar (OUTBOUND)</p>
-    </div>
-    <a href="/integration" class="text-xs font-semibold text-blue-600 hover:underline">Lihat Semua Log →</a>
-  </div>
-  <div class="table-wrap">
-    <table class="w-full text-xs text-left">
-      <thead class="uppercase text-slate-500 border-b border-slate-200">
+<div class="ui-panel">
+  <h3 class="font-semibold text-slate-900">Komposisi Departemen & Beban Gaji Tetap</h3>
+  <p class="text-xs text-slate-500 mb-4">Ringkasan SDM aktif per unit organisasi</p>
+  <div class="ui-table-wrap">
+    <table class="ui-table">
+      <thead>
         <tr>
-          <th class="py-2 pr-3">Waktu</th>
-          <th class="py-2 pr-3">Arah</th>
-          <th class="py-2 pr-3">Mitra</th>
-          <th class="py-2 pr-3">Endpoint</th>
-          <th class="py-2 pr-3">Status</th>
-          <th class="py-2">Ringkasan</th>
+          <th>Kode</th>
+          <th>Departemen</th>
+          <th class="text-right">Karyawan</th>
+          <th class="text-right">Gaji Tetap / Bln</th>
         </tr>
       </thead>
-      <tbody id="recent-logs-body" class="divide-y divide-slate-100"></tbody>
+      <tbody id="dept-breakdown-body"></tbody>
     </table>
   </div>
 </div>
@@ -103,13 +104,139 @@
 
 {% block scripts %}
 <script>
+const PERIOD = "{{ default_period }}";
+const ACTIVE_STAGES = ["SCREENING", "INTERVIEW", "OFFERED"];
+const dayState = { dates: [], idx: 0, byDate: new Map(), activeCount: 0 };
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function dayCounts(rows) {
+  const c = { HADIR: 0, TERLAMBAT: 0, AWAY: 0, ALPHA: 0, employees: new Set() };
+  rows.forEach(a => {
+    c.employees.add(a.employee_id);
+    if (a.status === "HADIR") c.HADIR++;
+    else if (a.status === "TERLAMBAT") c.TERLAMBAT++;
+    else if (a.status === "ALPHA") c.ALPHA++;
+    else c.AWAY++;
+  });
+  return c;
+}
+function setupDays(attendance, activeCount) {
+  dayState.byDate = new Map();
+  attendance.forEach(a => {
+    if (!dayState.byDate.has(a.work_date)) dayState.byDate.set(a.work_date, []);
+    dayState.byDate.get(a.work_date).push(a);
+  });
+  dayState.dates = [...dayState.byDate.keys()].sort();
+  dayState.activeCount = activeCount;
+  const today = todayIso();
+  const upToToday = dayState.dates.filter(d => d <= today);
+  const pick = upToToday.length ? upToToday[upToToday.length - 1] : dayState.dates[dayState.dates.length - 1];
+  dayState.idx = Math.max(0, dayState.dates.indexOf(pick));
+  renderDay();
+}
+function shiftDay(step) {
+  const next = dayState.idx + step;
+  if (next < 0 || next >= dayState.dates.length) return;
+  dayState.idx = next;
+  renderDay();
+}
+function selectDay(i) {
+  dayState.idx = i;
+  renderDay();
+}
+function renderDay() {
+  const grid = document.getElementById("sum-attendance");
+  if (!dayState.dates.length) {
+    document.getElementById("day-label").textContent = "Belum ada catatan";
+    document.getElementById("day-note").textContent = `Periode ${PERIOD}`;
+    grid.innerHTML = "";
+    document.getElementById("day-strip").innerHTML = "";
+    document.getElementById("day-prev").disabled = document.getElementById("day-next").disabled = true;
+    return;
+  }
+  const date = dayState.dates[dayState.idx];
+  const c = dayCounts(dayState.byDate.get(date));
+  const missing = Math.max(0, dayState.activeCount - c.employees.size);
+  const d = new Date(date + "T00:00:00");
+  document.getElementById("day-label").textContent =
+    d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const today = todayIso();
+  document.getElementById("day-note").textContent = date === today ? "Hari ini"
+    : (dayState.idx === dayState.dates.length - 1 && today > date ? "Hari ini belum ada catatan · menampilkan hari kerja terakhir" : "");
+  document.getElementById("day-prev").disabled = dayState.idx === 0;
+  document.getElementById("day-next").disabled = dayState.idx === dayState.dates.length - 1;
+
+  grid.innerHTML =
+    mini(`${c.HADIR}<span class="dash-mini-of">/${dayState.activeCount}</span>`, "Hadir tepat waktu", "text-emerald-700") +
+    mini(c.TERLAMBAT, "Terlambat", c.TERLAMBAT ? "text-amber-600" : "") +
+    mini(c.AWAY, "Izin / sakit / cuti") +
+    mini(c.ALPHA, "Alpha", c.ALPHA ? "text-rose-600" : "") +
+    mini(missing, "Belum tercatat", missing ? "text-amber-600" : "");
+
+  document.getElementById("day-strip").innerHTML = dayState.dates.map((dt, i) => {
+    const k = dayCounts(dayState.byDate.get(dt));
+    const total = Math.max(dayState.activeCount, k.employees.size, 1);
+    const seg = (n, color) => n ? `<span style="height:${(n / total) * 100}%;background:${color}"></span>` : "";
+    const day = new Date(dt + "T00:00:00");
+    const label = day.toLocaleDateString("id-ID", { weekday: "short" }) + " " + day.getDate();
+    const tip = `${label}: ${k.HADIR} hadir, ${k.TERLAMBAT} terlambat, ${k.AWAY} izin/sakit/cuti, ${k.ALPHA} alpha`;
+    return `<button type="button" class="dash-strip-day ${i === dayState.idx ? "is-active" : ""}" onclick="selectDay(${i})" title="${esc(tip)}" aria-label="${esc(tip)}">
+      <span class="dash-strip-bar">${seg(k.HADIR, "#0e9f6e")}${seg(k.TERLAMBAT, "#f59e0b")}${seg(k.AWAY, "#d4d4d4")}${seg(k.ALPHA, "#ef4444")}</span>
+      <span class="dash-strip-label">${esc(label)}</span>
+    </button>`;
+  }).join("");
+}
+
+function fmtStamp(ts) {
+  const d = new Date(String(ts || "").replace(" ", "T"));
+  if (Number.isNaN(d.getTime())) return esc(ts || "");
+  return d.toLocaleDateString("id-ID", { day: "numeric", month: "short" }) + ", " +
+         d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+}
+function fmtDay(iso) {
+  const d = new Date(iso + "T00:00:00");
+  return Number.isNaN(d.getTime()) ? esc(iso) : d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
+function mini(value, label, tone = "") {
+  return `<div class="dash-mini"><div class="dash-mini-value ${tone}">${value}</div><div class="dash-mini-label">${label}</div></div>`;
+}
+function todoItem({ tone, kind, title, meta, actions }) {
+  return `<div class="dash-todo" data-tone="${tone}">
+    <div class="min-w-0">
+      <div class="dash-todo-kind">${kind}</div>
+      <div class="text-sm text-slate-900">${title}</div>
+      ${meta ? `<div class="text-xs text-slate-500 mt-0.5">${meta}</div>` : ""}
+    </div>
+    <div class="flex items-center gap-2 shrink-0">${actions}</div>
+  </div>`;
+}
+
 async function loadDashboard() {
   try {
-    const data = await apiFetch("/api/v1/dashboard");
+    const [data, leaves, manpower, applicants, attendance] = await Promise.all([
+      apiFetch("/api/v1/dashboard"),
+      apiFetch("/api/v1/leaves"),
+      apiFetch("/api/v1/manpower-requests"),
+      apiFetch("/api/v1/applicants"),
+      apiFetch(`/api/v1/attendance?period=${PERIOD}`),
+    ]);
+
+    /* KPI */
     document.getElementById("kpi-active").textContent = `${data.kpis.active_employees} / ${data.kpis.total_employees}`;
-    document.getElementById("kpi-roles").textContent = `CRM Sales: ${data.kpis.crm_sales_staff} · SCM Ops: ${data.kpis.scm_ops_staff}`;
-    document.getElementById("kpi-leaves").textContent = data.kpis.pending_leaves;
-    document.getElementById("kpi-manpower").textContent = data.kpis.open_manpower_requests;
+
+    const present = attendance.filter(a => a.status === "HADIR" || a.status === "TERLAMBAT").length;
+    const rate = attendance.length ? (present / attendance.length) * 100 : 0;
+    document.getElementById("kpi-attendance").textContent = attendance.length
+      ? `${rate.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%` : "-";
+    document.getElementById("kpi-attendance-foot").textContent = `${present} dari ${attendance.length} catatan hadir →`;
+
+    const otHours = attendance.reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
+    const otPeople = new Set(attendance.filter(a => Number(a.overtime_hours) > 0).map(a => a.employee_id)).size;
+    document.getElementById("kpi-overtime").textContent = `${otHours.toLocaleString("id-ID", { maximumFractionDigits: 1 })} jam`;
+    document.getElementById("kpi-overtime-foot").textContent = `${otPeople} karyawan lembur →`;
 
     const pr = data.kpis.latest_payroll;
     if (pr) {
@@ -117,59 +244,87 @@ async function loadDashboard() {
       document.getElementById("kpi-payroll-status").innerHTML = `Status: ${statusBadge(pr.status)} (${pr.total_employees} pegawai)`;
     }
 
-    const pList = document.getElementById("partners-health-list");
-    pList.innerHTML = data.partners.map(p => `
-      <div class="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-slate-50">
-        <div>
-          <div class="text-sm font-semibold text-slate-900">${esc(p.group_label)} — ${esc(p.partner_name)}</div>
-          <div class="text-xs text-slate-500 font-mono">${esc(p.base_url)} · Auth: ${esc(p.auth_type)}</div>
-        </div>
-        <div class="text-right">
-          ${statusBadge(p.last_health_status)}
-          <div class="text-[11px] text-slate-400 mt-1">${esc(p.last_checked_at || "Belum dicek")}</div>
-        </div>
-      </div>
-    `).join("");
+    /* Perlu tindakan */
+    const todos = [];
+    leaves.filter(l => l.status === "PENDING").forEach(l => todos.push({
+      at: l.created_at, tone: "amber", kind: "Pengajuan cuti",
+      title: `<b>${esc(l.full_name)}</b> mengajukan cuti ${esc(l.leave_type.toLowerCase())} ${l.days_count} hari`,
+      meta: `${fmtDay(l.start_date)}${l.end_date !== l.start_date ? " – " + fmtDay(l.end_date) : ""} · “${esc(l.reason)}” · diajukan ${fmtStamp(l.created_at)}`,
+      actions: `<button type="button" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700" onclick="decideLeave(${l.id}, 'REJECTED', this)">Tolak</button>
+                <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" onclick="decideLeave(${l.id}, 'APPROVED', this)">Setujui</button>`,
+    }));
+    manpower.filter(m => m.hiring_status === "OPEN" && m.finance_budget_status === "BELUM_CEK").forEach(m => todos.push({
+      at: m.created_at, tone: "amber", kind: `Permintaan SDM · dari ${esc(m.requester_system)}`,
+      title: `<b>${esc(m.request_code)}</b>: ${m.headcount} ${esc(m.position_title)}`,
+      meta: `${esc(m.cost_center)} · anggaran belum dicek ke Keuangan · masuk ${fmtStamp(m.created_at)}`,
+      actions: `<a href="/recruitment" class="ui-btn ui-btn-outline ui-btn-sm">Cek anggaran</a>`,
+    }));
+    applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).forEach(a => todos.push({
+      at: a.created_at, tone: "slate", kind: `Kandidat · tahap ${esc(a.stage)}`,
+      title: `<b>${esc(a.full_name)}</b> untuk ${esc(a.position_title)}`,
+      meta: `${esc(a.request_code)} · ${esc(a.department_name)}`,
+      actions: `<a href="/recruitment" class="ui-btn ui-btn-outline ui-btn-sm">Proses</a>`,
+    }));
+    if (!pr) todos.push({
+      at: "", tone: "slate", kind: "Payroll",
+      title: `Payroll periode <b>${esc(PERIOD)}</b> belum dibuat`,
+      meta: "Hitung gaji setelah data absensi & lembur periode ini final",
+      actions: `<a href="/payroll" class="ui-btn ui-btn-outline ui-btn-sm">Buat payroll</a>`,
+    });
+    const alpha = attendance.filter(a => a.status === "ALPHA");
+    if (alpha.length) todos.push({
+      at: "", tone: "red", kind: "Absensi",
+      title: `${alpha.length} catatan <b>alpha</b> pada ${esc(PERIOD)}`,
+      meta: alpha.slice(0, 3).map(a => `${esc(a.full_name)} (${fmtDay(a.work_date)})`).join(", ") + " · memotong gaji di payroll",
+      actions: `<a href="/attendance#kehadiran" class="ui-btn ui-btn-outline ui-btn-sm">Periksa</a>`,
+    });
+    todos.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 
-    const deptBody = document.getElementById("dept-breakdown-body");
-    deptBody.innerHTML = data.department_breakdown.map(d => `
+    const tc = document.getElementById("todo-count");
+    tc.textContent = todos.length;
+    tc.classList.toggle("hidden", todos.length === 0);
+    document.getElementById("todo-list").innerHTML = todos.length
+      ? todos.map(todoItem).join("")
+      : `<div class="dash-empty">Tidak ada yang perlu ditindaklanjuti. Semua pengajuan sudah diputuskan.</div>`;
+
+    /* Absensi harian */
+    setupDays(attendance, data.kpis.active_employees);
+
+    /* Ringkasan rekrutmen */
+    const openReq = manpower.filter(m => m.hiring_status === "OPEN");
+    const seats = openReq.reduce((s, m) => s + Math.max(0, m.headcount - m.hired_count), 0);
+    document.getElementById("sum-recruitment").innerHTML =
+      mini(openReq.length, "Permintaan open") +
+      mini(seats, "Posisi belum terisi") +
+      mini(applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).length, "Kandidat diproses") +
+      mini(applicants.filter(a => a.stage === "HIRED").length, "Diterima", "text-emerald-700");
+
+    /* Departemen */
+    document.getElementById("dept-breakdown-body").innerHTML = data.department_breakdown.map(d => `
       <tr>
-        <td class="py-2.5 font-mono text-xs font-semibold text-slate-600">${esc(d.code)}</td>
-        <td class="py-2.5 font-medium text-slate-900">${esc(d.name)}</td>
-        <td class="py-2.5 text-right">${esc(d.total_employees)}</td>
-        <td class="py-2.5 text-right font-medium">${formatRupiah(d.monthly_fixed_cost)}</td>
+        <td class="font-mono text-xs font-semibold text-slate-500">${esc(d.code)}</td>
+        <td class="font-medium text-slate-900">${esc(d.name)}</td>
+        <td class="text-right tabular-nums">${esc(d.total_employees)}</td>
+        <td class="text-right tabular-nums font-medium whitespace-nowrap">${formatRupiah(d.monthly_fixed_cost)}</td>
       </tr>
     `).join("");
-
-    const logBody = document.getElementById("recent-logs-body");
-    if (!data.recent_logs.length) {
-      logBody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada aktivitas integrasi. Klik "Cek Koneksi Kel. 2, 7, 8" untuk uji ping.</td></tr>`;
-    } else {
-      logBody.innerHTML = data.recent_logs.map(l => `
-        <tr>
-          <td class="py-2 pr-3 whitespace-nowrap text-slate-500">${esc(l.timestamp)}</td>
-          <td class="py-2 pr-3">${statusBadge(l.direction === 'INBOUND' ? 'CRM_SALES' : 'SCM_OPS').replace(l.direction === 'INBOUND' ? 'CRM_SALES' : 'SCM_OPS', l.direction)}</td>
-          <td class="py-2 pr-3 font-semibold">${esc(l.partner_key)}</td>
-          <td class="py-2 pr-3 font-mono">${esc(l.method)} ${esc(l.url_or_path)}</td>
-          <td class="py-2 pr-3">${l.success ? `<span class="badge badge-green">${l.status_code}</span>` : `<span class="badge badge-red">${l.status_code}</span>`}</td>
-          <td class="py-2 text-slate-600 truncate max-w-xs">${esc(l.response_summary)}</td>
-        </tr>
-      `).join("");
-    }
   } catch (err) {
     showToast("Gagal memuat dashboard: " + err.message, "error");
   }
 }
 
-async function checkAllHealth() {
+async function decideLeave(id, decision, btn) {
+  if (btn) btn.closest(".dash-todo").querySelectorAll("button").forEach(b => (b.disabled = true));
   try {
-    showToast("Mengecek koneksi ke Keuangan, CRM, dan SCM...", "info");
-    const results = await apiFetch("/api/v1/integration/partners/health-all", { method: "POST" });
-    const onlineCount = results.filter(r => r.status === "ONLINE").length;
-    showToast(`Hasil pengecekan: ${onlineCount} dari ${results.length} mitra ONLINE`, onlineCount > 0 ? "success" : "error");
+    await apiFetch(`/api/v1/leaves/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: decision, reviewed_by: "HR Manager" }),
+    });
+    showToast(decision === "APPROVED" ? "Pengajuan cuti disetujui" : "Pengajuan cuti ditolak");
     await loadDashboard();
   } catch (err) {
     showToast(err.message, "error");
+    if (btn) btn.closest(".dash-todo").querySelectorAll("button").forEach(b => (b.disabled = false));
   }
 }
 

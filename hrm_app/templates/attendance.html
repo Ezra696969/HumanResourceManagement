@@ -1,157 +1,306 @@
 {% extends "base.html" %}
+{% block page_header %}{% endblock %}
 {% block content %}
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-  <!-- Panel Kiri: Catat Absensi / Sync SCM -->
-  <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-    <div>
-      <h3 class="font-bold text-slate-900">Catat Kehadiran & Lembur</h3>
-      <p class="text-xs text-slate-500">Data lembur otomatis dihitung pada modul Payroll</p>
-    </div>
-    <form onsubmit="submitAttendance(event)" class="space-y-3 text-sm">
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Karyawan</label>
-        <select id="att-emp" required class="w-full border border-slate-300 rounded-lg px-3 py-2"></select>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label>
-          <input id="att-date" type="date" value="2026-11-17" required class="w-full border border-slate-300 rounded-lg px-3 py-2" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Status</label>
-          <select id="att-status" class="w-full border border-slate-300 rounded-lg px-3 py-2">
-            <option value="HADIR">HADIR</option>
-            <option value="TERLAMBAT">TERLAMBAT</option>
-            <option value="IZIN">IZIN</option>
-            <option value="SAKIT">SAKIT</option>
-            <option value="ALPHA">ALPHA (Potong Gaji)</option>
-          </select>
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Jam Reguler</label>
-          <input id="att-reg" type="number" step="0.5" min="0" value="8" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Jam Lembur</label>
-          <input id="att-ot" type="number" step="0.5" min="0" value="0" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
-        </div>
-      </div>
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Catatan</label>
-        <input id="att-note" type="text" placeholder="Opsional..." class="w-full border border-slate-300 rounded-lg px-3 py-2" />
-      </div>
-      <button type="submit" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold">
-        Simpan Absensi
+<!-- Titlebar: judul + aksi per tab -->
+<div class="ui-titlebar">
+  <h1 id="tab-title" class="ui-page-title">Data Kehadiran</h1>
+  <div class="ui-titlebar-actions">
+    <div data-actions="kehadiran" class="ui-titlebar-actions">
+      <label class="ui-control w-full sm:w-64">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-slate-500"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="f-search" type="search" placeholder="Cari nama atau kode..." oninput="renderAttendance()" class="flex-1" />
+      </label>
+      <button type="button" id="btn-filters" class="ui-control font-semibold" onclick="toggleFilters()" aria-expanded="false">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg>
+        <span>Filter</span><span id="filter-count" class="hidden ui-count"></span>
       </button>
-    </form>
-
-    <div class="pt-4 border-t border-slate-200">
-      <div class="text-xs font-semibold text-slate-700 mb-1">Integrasi Kelompok 8 (SCM)</div>
-      <p class="text-xs text-slate-500 mb-2">Tarik catatan lembur shift gudang/lapangan langsung dari server SCM.</p>
-      <button onclick="syncScmOvertime()" class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-semibold">
-        🔄 Tarik Lembur dari SCM ({{ default_period }})
+      <button type="button" class="ui-btn ui-btn-outline" onclick="syncScmOvertime(this)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></svg>
+        Tarik Lembur SCM
       </button>
+      <button type="button" class="ui-btn ui-btn-primary" onclick="openAttendanceModal()">+ Catat Absensi</button>
     </div>
-  </div>
-
-  <!-- Panel Kanan: Daftar Log Absensi & Pengajuan Cuti -->
-  <div class="lg:col-span-2 space-y-6">
-    <!-- Pengajuan Cuti -->
-    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-      <div class="flex items-center justify-between mb-3">
-        <div>
-          <h3 class="font-bold text-slate-900">Pengajuan & Persetujuan Cuti</h3>
-          <p class="text-xs text-slate-500">Kuota cuti tahunan otomatis berkurang saat disetujui</p>
-        </div>
-        <button onclick="openModal('leave-modal')" class="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold">+ Ajukan Cuti</button>
-      </div>
-      <div class="table-wrap">
-        <table class="w-full text-sm text-left">
-          <thead class="text-xs uppercase text-slate-500 border-b border-slate-200">
-            <tr>
-              <th class="py-2">Karyawan</th>
-              <th class="py-2">Jenis & Tanggal</th>
-              <th class="py-2">Alasan</th>
-              <th class="py-2">Status</th>
-              <th class="py-2 text-right">Keputusan</th>
-            </tr>
-          </thead>
-          <tbody id="leaves-body" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
+    <div data-actions="lembur" class="ui-titlebar-actions hidden">
+      <label class="ui-control w-full sm:w-64">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-slate-500"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="ot-search" type="search" placeholder="Cari karyawan..." oninput="renderOvertime()" class="flex-1" />
+      </label>
+      <button type="button" class="ui-btn ui-btn-primary" onclick="syncScmOvertime(this)">Tarik Lembur SCM ({{ default_period }})</button>
     </div>
-
-    <!-- Log Kehadiran -->
-    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="font-bold text-slate-900">Rekap Kehadiran & Lembur ({{ default_period }})</h3>
-        <span class="text-xs text-slate-500">Sumber <span class="badge badge-blue">SCM_SYNC</span> berasal dari Kelompok 8</span>
-      </div>
-      <div class="table-wrap max-h-96 overflow-y-auto">
-        <table class="w-full text-xs text-left">
-          <thead class="uppercase text-slate-500 border-b border-slate-200 sticky top-0 bg-white">
-            <tr>
-              <th class="py-2">Tanggal</th>
-              <th class="py-2">Karyawan</th>
-              <th class="py-2">Status</th>
-              <th class="py-2 text-right">Reguler</th>
-              <th class="py-2 text-right">Lembur</th>
-              <th class="py-2">Sumber</th>
-              <th class="py-2">Catatan</th>
-            </tr>
-          </thead>
-          <tbody id="attendance-body" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
+    <div data-actions="cuti" class="ui-titlebar-actions hidden">
+      <button type="button" class="ui-btn ui-btn-primary" onclick="openModal('leave-modal')">+ Ajukan Cuti</button>
     </div>
   </div>
 </div>
 
-<!-- Modal Ajukan Cuti -->
-<div id="leave-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-    <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-      <h3 class="font-bold text-lg">Pengajuan Cuti Karyawan</h3>
-      <button onclick="closeModal('leave-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
-    </div>
-    <form onsubmit="submitLeave(event)" class="space-y-3 text-sm">
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Karyawan</label>
-        <select id="lv-emp" required class="w-full border border-slate-300 rounded-lg px-3 py-2"></select>
+<div>
+  <div class="ui-tabs" role="tablist">
+    <button type="button" class="ui-tab" data-tab="kehadiran" role="tab" onclick="switchTab('kehadiran')">Data Kehadiran</button>
+    <button type="button" class="ui-tab" data-tab="lembur" role="tab" onclick="switchTab('lembur')">Rekap Lembur</button>
+    <button type="button" class="ui-tab" data-tab="cuti" role="tab" onclick="switchTab('cuti')">
+      Pengajuan Cuti <span id="tab-leave-pending" class="ui-count hidden"></span>
+    </button>
+  </div>
+
+  <!-- ===================== TAB: DATA KEHADIRAN ===================== -->
+  <div data-panel="kehadiran" class="ui-tab-panel space-y-4">
+    <div id="filter-row" class="hidden flex flex-wrap items-end gap-3 p-3 bg-slate-50 border border-slate-200">
+      <div class="ui-field w-40">
+        <label for="f-status">Status</label>
+        <select id="f-status" onchange="renderAttendance()">
+          <option value="">Semua status</option>
+          <option>HADIR</option><option>TERLAMBAT</option><option>IZIN</option><option>SAKIT</option><option>CUTI</option><option>ALPHA</option>
+        </select>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Jenis Cuti</label>
-          <select id="lv-type" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+      <div class="ui-field w-40">
+        <label for="f-source">Sumber</label>
+        <select id="f-source" onchange="renderAttendance()">
+          <option value="">Semua sumber</option>
+          <option value="INTERNAL">Internal HRM</option>
+          <option value="SCM_SYNC">Sinkron SCM</option>
+        </select>
+      </div>
+      <div class="ui-field w-56">
+        <label for="f-dept">Departemen</label>
+        <select id="f-dept" onchange="renderAttendance()"><option value="">Semua departemen</option></select>
+      </div>
+      <button type="button" class="ui-btn ui-btn-outline" onclick="resetFilters()">Reset filter</button>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <label class="ui-control">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-500"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <select id="f-date" onchange="renderAttendance()" class="cursor-pointer pr-1" aria-label="Tanggal"></select>
+      </label>
+      <div class="flex-1"></div>
+      <button type="button" class="ui-icon-btn" title="Unduh CSV (baris terpilih, atau semua hasil filter)" aria-label="Unduh CSV" onclick="exportAttendanceCsv()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 19h14"/></svg>
+      </button>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-[1.55fr_1fr] gap-4">
+      <div class="ui-stat-card is-present">
+        <div class="ui-stat-head">Hadir
+          <span class="ui-info" title="Karyawan yang tercatat masuk kerja. Klik angka untuk memfilter tabel.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          </span>
+        </div>
+        <div class="ui-stat-body" id="stats-present"></div>
+      </div>
+      <div class="ui-stat-card is-away">
+        <div class="ui-stat-head">Tidak Hadir
+          <span class="ui-info" title="Izin, sakit, cuti, dan alpha. Alpha memotong gaji di Payroll.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          </span>
+        </div>
+        <div class="ui-stat-body" id="stats-away"></div>
+      </div>
+    </div>
+
+    <div id="bulk-bar" class="ui-bulkbar hidden" role="region" aria-label="Aksi untuk baris terpilih">
+      <div class="min-w-0">
+        <div class="font-semibold" id="bulk-count"></div>
+        <div class="text-xs text-slate-600" id="bulk-note"></div>
+      </div>
+      <div class="flex-1"></div>
+      <label class="ui-control ui-control-sm">
+        <span class="text-slate-500 whitespace-nowrap">Ubah status ke</span>
+        <select id="bulk-status" class="font-semibold cursor-pointer">
+          <option value="HADIR">HADIR</option>
+          <option value="TERLAMBAT">TERLAMBAT</option>
+          <option value="IZIN">IZIN</option>
+          <option value="SAKIT">SAKIT</option>
+          <option value="CUTI">CUTI</option>
+          <option value="ALPHA">ALPHA</option>
+        </select>
+      </label>
+      <button type="button" id="bulk-apply" class="ui-btn ui-btn-primary ui-btn-sm" onclick="applyBulkStatus(this)">Terapkan</button>
+      <button type="button" class="ui-btn ui-btn-outline ui-btn-sm" onclick="exportAttendanceCsv()">Unduh CSV</button>
+      <button type="button" class="ui-btn ui-btn-outline ui-btn-sm" onclick="clearSelection()">Batal pilih</button>
+    </div>
+
+    <div class="ui-table-wrap max-h-[34rem]">
+      <table class="ui-table">
+        <thead>
+          <tr>
+            <th class="ui-sticky-left">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" id="check-all" class="ui-checkbox" onchange="toggleAll(this.checked)" aria-label="Pilih semua" />
+                <button type="button" class="ui-sort" data-sort="full_name" onclick="setSort('full_name')">Karyawan</button>
+              </div>
+            </th>
+            <th><button type="button" class="ui-sort" data-sort="work_date" onclick="setSort('work_date')">Tanggal</button></th>
+            <th><button type="button" class="ui-sort" data-sort="status" onclick="setSort('status')">Status</button></th>
+            <th class="text-right"><button type="button" class="ui-sort" data-sort="regular_hours" onclick="setSort('regular_hours')">Reguler</button></th>
+            <th class="text-right"><button type="button" class="ui-sort" data-sort="overtime_hours" onclick="setSort('overtime_hours')">Lembur</button></th>
+            <th>Catatan</th>
+            <th class="text-right ui-sticky-right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="attendance-body"></tbody>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <span id="attendance-footer"></span>
+      <a href="/payroll" class="ui-name-link">Lihat dampaknya di Payroll {{ default_period }} →</a>
+    </div>
+  </div>
+
+  <!-- ===================== TAB: REKAP LEMBUR ===================== -->
+  <div data-panel="lembur" class="ui-tab-panel space-y-4 hidden">
+    <div class="ui-stat-card is-present">
+      <div class="ui-stat-head">Ringkasan Lembur · {{ default_period }}
+        <span class="ui-info" title="Estimasi upah = jam lembur × tarif lembur per jam karyawan (rumus yang sama dengan Payroll).">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+        </span>
+      </div>
+      <div class="ui-stat-body" id="stats-overtime"></div>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead>
+          <tr>
+            <th class="ui-sticky-left">Karyawan</th>
+            <th class="text-right">Hari</th>
+            <th class="text-right">Jam Reguler</th>
+            <th class="text-right">Lembur Internal</th>
+            <th class="text-right">Lembur SCM</th>
+            <th class="text-right">Tarif / Jam</th>
+            <th class="text-right ui-sticky-right">Estimasi Upah</th>
+          </tr>
+        </thead>
+        <tbody id="overtime-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===================== TAB: PENGAJUAN CUTI ===================== -->
+  <div data-panel="cuti" class="ui-tab-panel space-y-4 hidden">
+    <div class="ui-stat-card is-away">
+      <div class="ui-stat-head">Status Pengajuan
+        <span class="ui-info" title="Kuota cuti tahunan otomatis berkurang saat pengajuan TAHUNAN disetujui.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+        </span>
+      </div>
+      <div class="ui-stat-body" id="stats-leave"></div>
+    </div>
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead>
+          <tr>
+            <th class="ui-sticky-left">Karyawan</th>
+            <th>Jenis</th>
+            <th>Tanggal</th>
+            <th>Status</th>
+            <th>Alasan</th>
+            <th class="text-right ui-sticky-right">Keputusan</th>
+          </tr>
+        </thead>
+        <tbody id="leaves-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Menu aksi baris (satu elemen, dipindah ke dekat tombol yang diklik) -->
+<div id="row-menu" class="ui-menu hidden" role="menu"></div>
+
+<!-- Modal Catat / Ubah Absensi -->
+<div id="attendance-modal" class="ui-modal hidden" role="dialog" aria-modal="true" aria-labelledby="att-modal-title">
+  <div class="ui-modal-dialog">
+    <div class="ui-modal-head">
+      <h2 id="att-modal-title" class="ui-modal-title">Catat Absensi</h2>
+      <button type="button" onclick="closeModal('attendance-modal')" class="text-slate-400 hover:text-slate-700 text-2xl leading-none" aria-label="Tutup">&times;</button>
+    </div>
+    <form onsubmit="submitAttendance(event)" class="ui-modal-body space-y-3">
+      <div class="ui-field">
+        <label for="att-emp">Karyawan</label>
+        <select id="att-emp" required></select>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="ui-field">
+          <label for="att-date">Tanggal</label>
+          <input id="att-date" type="date" required />
+        </div>
+        <div class="ui-field">
+          <label for="att-status">Status</label>
+          <select id="att-status">
+            <option value="HADIR">HADIR</option>
+            <option value="TERLAMBAT">TERLAMBAT</option>
+            <option value="IZIN">IZIN</option>
+            <option value="SAKIT">SAKIT</option>
+            <option value="CUTI">CUTI</option>
+            <option value="ALPHA">ALPHA (potong gaji)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="ui-field">
+          <label for="att-reg">Jam Reguler</label>
+          <input id="att-reg" type="number" step="0.5" min="0" value="8" />
+        </div>
+        <div class="ui-field">
+          <label for="att-ot">Jam Lembur</label>
+          <input id="att-ot" type="number" step="0.5" min="0" value="0" />
+        </div>
+      </div>
+      <div class="ui-field">
+        <label for="att-note">Catatan</label>
+        <input id="att-note" type="text" placeholder="Opsional..." />
+      </div>
+      <p class="text-xs text-slate-500">Data dengan karyawan & tanggal yang sama akan diperbarui, bukan diduplikasi.</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('attendance-modal')" class="ui-btn ui-btn-outline">Batal</button>
+        <button type="submit" class="ui-btn ui-btn-primary">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Ajukan Cuti -->
+<div id="leave-modal" class="ui-modal hidden" role="dialog" aria-modal="true" aria-labelledby="leave-modal-title">
+  <div class="ui-modal-dialog">
+    <div class="ui-modal-head">
+      <h2 id="leave-modal-title" class="ui-modal-title">Pengajuan Cuti Karyawan</h2>
+      <button type="button" onclick="closeModal('leave-modal')" class="text-slate-400 hover:text-slate-700 text-2xl leading-none" aria-label="Tutup">&times;</button>
+    </div>
+    <form onsubmit="submitLeave(event)" class="ui-modal-body space-y-3">
+      <div class="ui-field">
+        <label for="lv-emp">Karyawan</label>
+        <select id="lv-emp" required></select>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="ui-field">
+          <label for="lv-type">Jenis Cuti</label>
+          <select id="lv-type">
             <option value="TAHUNAN">TAHUNAN</option>
             <option value="SAKIT">SAKIT</option>
+            <option value="MELAHIRKAN">MELAHIRKAN</option>
             <option value="KHUSUS">KHUSUS</option>
           </select>
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Jumlah Hari</label>
-          <input id="lv-days" type="number" min="1" value="1" required class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        <div class="ui-field">
+          <label for="lv-days">Jumlah Hari</label>
+          <input id="lv-days" type="number" min="1" value="1" required />
         </div>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Mulai</label>
-          <input id="lv-start" type="date" value="2026-11-23" required class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+      <div class="grid grid-cols-2 gap-3">
+        <div class="ui-field">
+          <label for="lv-start">Mulai</label>
+          <input id="lv-start" type="date" value="2026-11-23" required />
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Selesai</label>
-          <input id="lv-end" type="date" value="2026-11-23" required class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        <div class="ui-field">
+          <label for="lv-end">Selesai</label>
+          <input id="lv-end" type="date" value="2026-11-23" required />
         </div>
       </div>
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Alasan</label>
-        <input id="lv-reason" required placeholder="Alasan cuti..." class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+      <div class="ui-field">
+        <label for="lv-reason">Alasan</label>
+        <input id="lv-reason" required placeholder="Alasan cuti..." />
       </div>
       <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="closeModal('leave-modal')" class="px-4 py-2 border border-slate-300 rounded-lg">Batal</button>
-        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold">Kirim Pengajuan</button>
+        <button type="button" onclick="closeModal('leave-modal')" class="ui-btn ui-btn-outline">Batal</button>
+        <button type="submit" class="ui-btn ui-btn-primary">Kirim Pengajuan</button>
       </div>
     </form>
   </div>
@@ -161,52 +310,398 @@
 {% block scripts %}
 <script>
 const PERIOD = "{{ default_period }}";
+const TAB_TITLES = { kehadiran: "Data Kehadiran", lembur: "Rekap Lembur", cuti: "Pengajuan Cuti" };
+const SORT_ICON = `<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><path d="M5 0 9.5 5h-9z"/><path d="M5 14 .5 9h9z"/></svg>`;
+const AVATAR_COLORS = [
+  ["#dcfce7", "#166534"], ["#ecfccb", "#3f6212"], ["#fef3c7", "#92400e"], ["#fce7f3", "#9d174d"],
+  ["#ede9fe", "#5b21b6"], ["#ccfbf1", "#115e59"], ["#ffedd5", "#9a3412"], ["#f5f5f4", "#44403c"],
+];
+const STATUS_TONE = { HADIR: "green", TERLAMBAT: "amber", IZIN: "slate", SAKIT: "slate", CUTI: "slate", ALPHA: "red",
+                      PENDING: "amber", APPROVED: "green", REJECTED: "red" };
 
-async function initAttendance() {
-  const emps = await apiFetch("/api/v1/employees?status=AKTIF");
-  const opts = emps.map(e => `<option value="${e.id}">${esc(e.employee_code)} — ${esc(e.full_name)}</option>`).join("");
-  document.getElementById("att-emp").innerHTML = opts;
-  document.getElementById("lv-emp").innerHTML = opts;
-  await Promise.all([loadLeaves(), loadAttendance()]);
+const state = {
+  employees: new Map(),
+  attendance: [],
+  leaves: [],
+  quick: "",                 // filter cepat dari kartu ringkasan
+  sort: { key: "work_date", dir: "desc" },
+  selected: new Set(),
+  visible: [],
+};
+
+/* ---------- helper tampilan ---------- */
+function initials(name) {
+  return String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join("");
+}
+function avatar(name) {
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const [bg, fg] = AVATAR_COLORS[h % AVATAR_COLORS.length];
+  return `<span class="ui-avatar" style="background:${bg};color:${fg}">${esc(initials(name))}</span>`;
+}
+function personCell(name, code, role) {
+  const plain = `${code || "-"} | ${role || "-"}`;
+  const sub = `${esc(code || "-")} <span class="text-slate-300">|</span> ${esc(role || "-")}`;
+  return `<div class="flex items-center gap-3 w-56">
+    ${avatar(name)}
+    <div class="min-w-0">
+      <a href="/employees" class="ui-name-link block truncate">${esc(name)}</a>
+      <div class="text-xs text-slate-500 truncate" title="${esc(plain)}">${sub}</div>
+    </div>
+  </div>`;
+}
+function fmtDate(iso, short = false) {
+  const d = new Date(iso + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return esc(iso);
+  const opts = { weekday: "short", day: "numeric", month: "short" };
+  if (!short) opts.year = "numeric";
+  return d.toLocaleDateString("id-ID", opts);
+}
+function fmtRange(start, end) {
+  const a = new Date(start + "T00:00:00"), b = new Date(end + "T00:00:00");
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return `${esc(start)} – ${esc(end)}`;
+  const full = { day: "numeric", month: "short", year: "numeric" };
+  if (start === end) return a.toLocaleDateString("id-ID", full);
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth())
+    return `${a.getDate()}–${b.toLocaleDateString("id-ID", full)}`;
+  return `${a.toLocaleDateString("id-ID", { day: "numeric", month: "short" })} – ${b.toLocaleDateString("id-ID", full)}`;
+}
+function fmtHours(n) {
+  return Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+}
+function statBlock(value, label, key, hint = "") {
+  const active = state.quick === key ? "is-active" : "";
+  const tip = hint ? ` title="${esc(hint)}"` : "";
+  return `<button type="button" class="ui-stat ${active}" onclick="setQuick('${key}')" aria-pressed="${state.quick === key}"${tip}>
+    <div class="ui-stat-value">${value}</div>
+    <div class="ui-stat-label">${label}</div>
+  </button>`;
+}
+function staticStat(value, label) {
+  return `<div class="ui-stat cursor-default"><div class="ui-stat-value">${value}</div><div class="ui-stat-label">${label}</div></div>`;
+}
+function emptyRow(cols, text) {
+  return `<tr><td colspan="${cols}" class="text-center text-slate-500 py-10">${text}</td></tr>`;
 }
 
-async function loadLeaves() {
-  const rows = await apiFetch("/api/v1/leaves");
-  document.getElementById("leaves-body").innerHTML = rows.map(l => `
-    <tr>
-      <td class="py-2.5">
-        <div class="font-semibold text-slate-900">${esc(l.full_name)}</div>
-        <div class="text-xs text-slate-500">Sisa kuota: ${l.leave_quota} hari</div>
-      </td>
-      <td class="py-2.5">
-        <div class="font-medium">${esc(l.leave_type)} (${l.days_count} hr)</div>
-        <div class="text-xs text-slate-500">${esc(l.start_date)} s/d ${esc(l.end_date)}</div>
-      </td>
-      <td class="py-2.5 text-slate-600">${esc(l.reason)}</td>
-      <td class="py-2.5">${statusBadge(l.status)}</td>
-      <td class="py-2.5 text-right whitespace-nowrap">
-        ${l.status === 'PENDING' ? `
-          <button onclick="decideLeave(${l.id}, 'APPROVED')" class="px-2 py-1 text-xs bg-emerald-600 text-white rounded hover:bg-emerald-700">Setujui</button>
-          <button onclick="decideLeave(${l.id}, 'REJECTED')" class="px-2 py-1 text-xs bg-rose-600 text-white rounded hover:bg-rose-700">Tolak</button>
-        ` : `<span class="text-xs text-slate-400">${esc(l.reviewed_by)}</span>`}
-      </td>
-    </tr>
-  `).join("");
+/* ---------- tab ---------- */
+function switchTab(tab) {
+  if (!TAB_TITLES[tab]) tab = "kehadiran";
+  document.querySelectorAll("[data-tab]").forEach(el => {
+    const on = el.dataset.tab === tab;
+    el.classList.toggle("is-active", on);
+    el.setAttribute("aria-selected", String(on));
+  });
+  document.querySelectorAll("[data-panel]").forEach(el => el.classList.toggle("hidden", el.dataset.panel !== tab));
+  document.querySelectorAll("[data-actions]").forEach(el => el.classList.toggle("hidden", el.dataset.actions !== tab));
+  document.getElementById("tab-title").textContent = TAB_TITLES[tab];
+  if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+  setSubPage(tab, TAB_TITLES[tab]);
+  closeRowMenu();
+}
+
+/* ---------- muat data ---------- */
+async function initAttendance() {
+  switchTab(location.hash.slice(1));
+  try {
+    const emps = await apiFetch("/api/v1/employees");
+    emps.forEach(e => state.employees.set(e.id, e));
+    const opts = emps.filter(e => e.status === "AKTIF")
+      .map(e => `<option value="${e.id}">${esc(e.employee_code)} — ${esc(e.full_name)}</option>`).join("");
+    document.getElementById("att-emp").innerHTML = opts;
+    document.getElementById("lv-emp").innerHTML = opts;
+    await Promise.all([loadLeaves(), loadAttendance()]);
+  } catch (err) {
+    showToast("Gagal memuat data: " + err.message, "error");
+  }
 }
 
 async function loadAttendance() {
-  const rows = await apiFetch(`/api/v1/attendance?period=${PERIOD}`);
-  document.getElementById("attendance-body").innerHTML = rows.map(a => `
-    <tr>
-      <td class="py-2 font-mono text-slate-600">${esc(a.work_date)}</td>
-      <td class="py-2 font-medium text-slate-900">${esc(a.employee_code)} · ${esc(a.full_name)}</td>
-      <td class="py-2">${statusBadge(a.status)}</td>
-      <td class="py-2 text-right">${a.regular_hours} jam</td>
-      <td class="py-2 text-right font-semibold ${a.overtime_hours > 0 ? 'text-blue-700' : ''}">${a.overtime_hours} jam</td>
-      <td class="py-2">${a.source === 'SCM_SYNC' ? '<span class="badge badge-blue">SCM_SYNC</span>' : '<span class="badge badge-slate">INTERNAL</span>'}</td>
-      <td class="py-2 text-slate-600">${esc(a.note)}</td>
-    </tr>
-  `).join("");
+  state.attendance = await apiFetch(`/api/v1/attendance?period=${PERIOD}`);
+  state.selected.clear();
+  buildDateAndDeptOptions();
+  renderAttendance();
+  renderOvertime();
+}
+
+async function loadLeaves() {
+  state.leaves = await apiFetch("/api/v1/leaves");
+  renderLeaves();
+}
+
+function buildDateAndDeptOptions() {
+  const dateSel = document.getElementById("f-date");
+  const prevDate = dateSel.value;
+  const dates = [...new Set(state.attendance.map(a => a.work_date))].sort().reverse();
+  const [y, m] = PERIOD.split("-");
+  const monthLabel = new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+  dateSel.innerHTML = `<option value="">Semua tanggal · ${esc(monthLabel)}</option>` +
+    dates.map(d => `<option value="${esc(d)}">${fmtDate(d)}</option>`).join("");
+  dateSel.value = dates.includes(prevDate) ? prevDate : "";
+
+  const deptSel = document.getElementById("f-dept");
+  const prevDept = deptSel.value;
+  const depts = [...new Set(state.attendance.map(a => a.department_name).filter(Boolean))].sort();
+  deptSel.innerHTML = `<option value="">Semua departemen</option>` + depts.map(d => `<option>${esc(d)}</option>`).join("");
+  deptSel.value = depts.includes(prevDept) ? prevDept : "";
+}
+
+/* ---------- filter & sort kehadiran ---------- */
+const QUICK_FILTERS = {
+  HADIR: a => a.status === "HADIR",
+  TERLAMBAT: a => a.status === "TERLAMBAT",
+  LEMBUR: a => Number(a.overtime_hours) > 0,
+  SCM: a => a.source === "SCM_SYNC",
+  IZIN: a => a.status === "IZIN",
+  SAKIT: a => a.status === "SAKIT",
+  CUTI: a => a.status === "CUTI",
+  ALPHA: a => a.status === "ALPHA",
+};
+
+function baseFiltered() {
+  const date = document.getElementById("f-date").value;
+  const q = document.getElementById("f-search").value.trim().toLowerCase();
+  const status = document.getElementById("f-status").value;
+  const source = document.getElementById("f-source").value;
+  const dept = document.getElementById("f-dept").value;
+  return state.attendance.filter(a =>
+    (!date || a.work_date === date) &&
+    (!status || a.status === status) &&
+    (!source || a.source === source) &&
+    (!dept || a.department_name === dept) &&
+    (!q || `${a.full_name} ${a.employee_code}`.toLowerCase().includes(q))
+  );
+}
+
+function setQuick(key) {
+  state.quick = state.quick === key ? "" : key;
+  renderAttendance();
+}
+
+function setSort(key) {
+  const s = state.sort;
+  state.sort = { key, dir: s.key === key && s.dir === "asc" ? "desc" : "asc" };
+  renderAttendance();
+}
+
+function toggleFilters() {
+  const row = document.getElementById("filter-row");
+  row.classList.toggle("hidden");
+  document.getElementById("btn-filters").setAttribute("aria-expanded", String(!row.classList.contains("hidden")));
+}
+
+function resetFilters() {
+  ["f-status", "f-source", "f-dept", "f-date", "f-search"].forEach(id => (document.getElementById(id).value = ""));
+  state.quick = "";
+  renderAttendance();
+}
+
+function renderStats(rows) {
+  const count = fn => rows.filter(fn).length;
+  const otHours = rows.reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
+  document.getElementById("stats-present").innerHTML =
+    statBlock(count(QUICK_FILTERS.HADIR), "Tepat waktu", "HADIR") +
+    statBlock(count(QUICK_FILTERS.TERLAMBAT), "Terlambat", "TERLAMBAT") +
+    statBlock(count(QUICK_FILTERS.LEMBUR), "Ada lembur", "LEMBUR", `Total ${fmtHours(otHours)} jam lembur`) +
+    statBlock(count(QUICK_FILTERS.SCM), "Dari SCM", "SCM", "Baris hasil sinkronisasi lembur Kelompok 8 (SCM)");
+  document.getElementById("stats-away").innerHTML =
+    statBlock(count(QUICK_FILTERS.IZIN), "Izin", "IZIN") +
+    statBlock(count(QUICK_FILTERS.SAKIT), "Sakit", "SAKIT") +
+    statBlock(count(QUICK_FILTERS.CUTI), "Cuti", "CUTI") +
+    statBlock(count(QUICK_FILTERS.ALPHA), "Alpha", "ALPHA", "Alpha memotong gaji di Payroll");
+}
+
+function renderAttendance() {
+  const base = baseFiltered();
+  renderStats(base);
+
+  let rows = state.quick ? base.filter(QUICK_FILTERS[state.quick]) : base;
+  const { key, dir } = state.sort;
+  const mul = dir === "asc" ? 1 : -1;
+  rows = [...rows].sort((a, b) => {
+    const va = a[key], vb = b[key];
+    const cmp = typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "id");
+    return cmp * mul || String(a.full_name).localeCompare(String(b.full_name), "id");
+  });
+  state.visible = rows;
+
+  document.querySelectorAll(".ui-sort").forEach(btn => {
+    const sorted = btn.dataset.sort === key;
+    btn.classList.toggle("is-sorted", sorted);
+    btn.innerHTML = btn.textContent.trim() + SORT_ICON;
+    btn.closest("th")?.setAttribute("aria-sort", sorted ? (dir === "asc" ? "ascending" : "descending") : "none");
+  });
+
+  const activeFilters = ["f-status", "f-source", "f-dept"].filter(id => document.getElementById(id).value).length;
+  const fc = document.getElementById("filter-count");
+  fc.textContent = activeFilters;
+  fc.classList.toggle("hidden", activeFilters === 0);
+  document.getElementById("btn-filters").classList.toggle("is-on", activeFilters > 0);
+
+  document.getElementById("attendance-body").innerHTML = rows.length ? rows.map(a => {
+    const emp = state.employees.get(a.employee_id) || {};
+    const sel = state.selected.has(a.id);
+    const ot = Number(a.overtime_hours || 0);
+    return `<tr class="${sel ? "is-selected" : ""}" data-tone="${STATUS_TONE[a.status] || "slate"}">
+      <td class="ui-sticky-left">
+        <div class="flex items-center gap-3">
+          <input type="checkbox" class="ui-checkbox" ${sel ? "checked" : ""} onchange="toggleRow(${a.id}, this.checked)" aria-label="Pilih ${esc(a.full_name)}" />
+          ${personCell(a.full_name, a.employee_code, emp.position_title)}
+        </div>
+      </td>
+      <td class="whitespace-nowrap">${fmtDate(a.work_date, true)}</td>
+      <td>${statusBadge(a.status)}</td>
+      <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(a.regular_hours)} jam</td>
+      <td class="text-right tabular-nums whitespace-nowrap ${ot > 0 ? "font-semibold text-emerald-700" : "text-slate-400"}">
+        ${a.source === "SCM_SYNC" ? '<span class="badge badge-blue mr-1" title="Hasil sinkron SCM (Kelompok 8)">SCM</span>' : ""}${ot > 0 ? "+" : ""}${fmtHours(ot)} jam
+      </td>
+      <td class="text-slate-600"><div class="w-40 truncate" title="${esc(a.note)}">${esc(a.note) || '<span class="text-slate-300">—</span>'}</div></td>
+      <td class="text-right ui-sticky-right">
+        <button type="button" class="ui-btn ui-btn-outline ui-btn-sm" onclick="openRowMenu(event, ${a.id})" aria-haspopup="menu">
+          Aksi <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><path d="M1 3h8L5 8z"/></svg>
+        </button>
+      </td>
+    </tr>`;
+  }).join("") : emptyRow(7, "Tidak ada data kehadiran yang cocok dengan filter.");
+
+  const allChecked = rows.length > 0 && rows.every(a => state.selected.has(a.id));
+  document.getElementById("check-all").checked = allChecked;
+  renderBulkBar();
+  document.getElementById("attendance-footer").textContent =
+    `Menampilkan ${rows.length} dari ${state.attendance.length} catatan periode ${PERIOD}` +
+    (state.quick ? ` · filter cepat: ${state.quick}` : "");
+}
+
+function selectedRows() {
+  return state.attendance.filter(a => state.selected.has(a.id));
+}
+function renderBulkBar() {
+  const rows = selectedRows();
+  const scm = rows.filter(a => a.source === "SCM_SYNC").length;
+  const editable = rows.length - scm;
+  document.getElementById("bulk-bar").classList.toggle("hidden", rows.length === 0);
+  document.getElementById("bulk-count").textContent = `${rows.length} catatan dipilih`;
+  document.getElementById("bulk-note").textContent = scm
+    ? `${scm} baris dari SCM hanya-baca dan akan dilewati saat ubah status`
+    : "Pilih status baru lalu klik Terapkan, atau unduh baris terpilih sebagai CSV";
+  document.getElementById("bulk-apply").disabled = editable === 0;
+}
+function clearSelection() {
+  state.selected.clear();
+  renderAttendance();
+}
+async function applyBulkStatus(btn) {
+  const status = document.getElementById("bulk-status").value;
+  const rows = selectedRows().filter(a => a.source !== "SCM_SYNC");
+  if (!rows.length) return;
+  const present = status === "HADIR" || status === "TERLAMBAT";
+  const msg = `Ubah status ${rows.length} catatan menjadi ${status}?` +
+    (present ? "" : "\nJam reguler dan lembur baris tersebut akan diset 0 jam.");
+  if (!confirm(msg)) return;
+  btn.disabled = true;
+  let ok = 0;
+  const failed = [];
+  for (const a of rows) {
+    try {
+      await apiFetch("/api/v1/attendance", {
+        method: "POST",
+        body: JSON.stringify({
+          employee_id: a.employee_id,
+          work_date: a.work_date,
+          status,
+          regular_hours: present ? (Number(a.regular_hours) > 0 ? Number(a.regular_hours) : 8) : 0,
+          overtime_hours: present ? Number(a.overtime_hours || 0) : 0,
+          note: a.note || "",
+        }),
+      });
+      ok++;
+    } catch (err) {
+      failed.push(`${a.full_name} (${a.work_date})`);
+    }
+  }
+  btn.disabled = false;
+  if (failed.length) showToast(`${ok} berhasil, ${failed.length} gagal: ${failed.slice(0, 3).join(", ")}`, "error");
+  else showToast(`${ok} catatan diubah menjadi ${status}`);
+  await loadAttendance();
+}
+
+function toggleRow(id, checked) {
+  checked ? state.selected.add(id) : state.selected.delete(id);
+  renderAttendance();
+}
+function toggleAll(checked) {
+  state.visible.forEach(a => (checked ? state.selected.add(a.id) : state.selected.delete(a.id)));
+  renderAttendance();
+}
+
+function exportAttendanceCsv() {
+  const rows = state.selected.size ? state.attendance.filter(a => state.selected.has(a.id)) : state.visible;
+  if (!rows.length) return showToast("Tidak ada baris untuk diunduh", "info");
+  const header = ["tanggal", "kode", "nama", "departemen", "status", "jam_reguler", "jam_lembur", "sumber", "catatan"];
+  const cell = v => `"${String(v ?? "").replaceAll('"', '""')}"`;
+  const lines = [header.join(",")].concat(rows.map(a =>
+    [a.work_date, a.employee_code, a.full_name, a.department_name, a.status, a.regular_hours, a.overtime_hours, a.source, a.note].map(cell).join(",")
+  ));
+  const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `absensi_${PERIOD}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+/* ---------- menu aksi baris ---------- */
+function openRowMenu(ev, id) {
+  ev.stopPropagation();
+  const a = state.attendance.find(r => r.id === id);
+  if (!a) return;
+  const menu = document.getElementById("row-menu");
+  const isScm = a.source === "SCM_SYNC";
+  menu.innerHTML = `
+    <button type="button" role="menuitem" ${isScm ? "disabled title='Data sinkron SCM hanya-baca'" : ""} onclick="openAttendanceModal(${id})">Ubah data</button>
+    <button type="button" role="menuitem" onclick="filterByEmployee(${id})">Lihat semua tanggal</button>
+    <a role="menuitem" href="/employees">Buka profil karyawan</a>`;
+  menu.classList.remove("hidden");
+  const r = ev.currentTarget.getBoundingClientRect();
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + "px";
+  menu.style.top = (r.bottom + h + 8 > window.innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
+}
+function closeRowMenu() {
+  document.getElementById("row-menu").classList.add("hidden");
+}
+function filterByEmployee(id) {
+  const a = state.attendance.find(r => r.id === id);
+  closeRowMenu();
+  if (!a) return;
+  document.getElementById("f-date").value = "";
+  document.getElementById("f-search").value = a.employee_code;
+  state.quick = "";
+  renderAttendance();
+}
+document.addEventListener("click", ev => {
+  if (!ev.target.closest("#row-menu")) closeRowMenu();
+});
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { closeRowMenu(); closeModal("attendance-modal"); closeModal("leave-modal"); }
+});
+window.addEventListener("scroll", closeRowMenu, true);
+
+/* ---------- catat / ubah absensi ---------- */
+function openAttendanceModal(id) {
+  closeRowMenu();
+  const a = id ? state.attendance.find(r => r.id === id) : null;
+  document.getElementById("att-modal-title").textContent = a ? "Ubah Absensi" : "Catat Absensi";
+  const empSel = document.getElementById("att-emp");
+  empSel.value = a ? String(a.employee_id) : empSel.value;
+  empSel.disabled = !!a;
+  document.getElementById("att-date").value = a ? a.work_date : (document.getElementById("f-date").value || `${PERIOD}-17`);
+  document.getElementById("att-date").readOnly = !!a;
+  document.getElementById("att-status").value = a ? a.status : "HADIR";
+  document.getElementById("att-reg").value = a ? a.regular_hours : 8;
+  document.getElementById("att-ot").value = a ? a.overtime_hours : 0;
+  document.getElementById("att-note").value = a ? (a.note || "") : "";
+  openModal("attendance-modal");
 }
 
 async function submitAttendance(ev) {
@@ -223,6 +718,7 @@ async function submitAttendance(ev) {
         note: document.getElementById("att-note").value.trim(),
       }),
     });
+    closeModal("attendance-modal");
     showToast("Absensi disimpan");
     await loadAttendance();
   } catch (err) {
@@ -230,7 +726,8 @@ async function submitAttendance(ev) {
   }
 }
 
-async function syncScmOvertime() {
+async function syncScmOvertime(btn) {
+  if (btn) btn.disabled = true;
   try {
     showToast("Menarik data lembur dari SCM (Kelompok 8)...", "info");
     const res = await apiFetch(`/api/v1/attendance/sync-scm?period=${PERIOD}`, { method: "POST" });
@@ -238,7 +735,93 @@ async function syncScmOvertime() {
     await loadAttendance();
   } catch (err) {
     showToast("Gagal terhubung ke SCM: " + err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
   }
+}
+
+/* ---------- rekap lembur ---------- */
+function renderOvertime() {
+  const q = document.getElementById("ot-search").value.trim().toLowerCase();
+  const byEmp = new Map();
+  for (const a of state.attendance) {
+    const r = byEmp.get(a.employee_id) || {
+      employee_id: a.employee_id, full_name: a.full_name, employee_code: a.employee_code,
+      department_name: a.department_name, days: new Set(), reg: 0, otInternal: 0, otScm: 0,
+    };
+    r.days.add(a.work_date);
+    r.reg += Number(a.regular_hours || 0);
+    if (a.source === "SCM_SYNC") r.otScm += Number(a.overtime_hours || 0);
+    else r.otInternal += Number(a.overtime_hours || 0);
+    byEmp.set(a.employee_id, r);
+  }
+  const all = [...byEmp.values()].map(r => {
+    const rate = Number(state.employees.get(r.employee_id)?.overtime_rate || 0);
+    const ot = r.otInternal + r.otScm;
+    return { ...r, rate, ot, pay: Math.round(ot * rate) };
+  }).sort((a, b) => b.ot - a.ot || a.full_name.localeCompare(b.full_name, "id"));
+
+  const totalOt = all.reduce((s, r) => s + r.ot, 0);
+  const totalScm = all.reduce((s, r) => s + r.otScm, 0);
+  document.getElementById("stats-overtime").innerHTML =
+    staticStat(fmtHours(totalOt), "Total jam lembur") +
+    staticStat(all.filter(r => r.ot > 0).length, "Karyawan lembur") +
+    staticStat(fmtHours(totalScm), "Jam dari SCM") +
+    staticStat(formatRupiah(all.reduce((s, r) => s + r.pay, 0)), "Estimasi upah lembur");
+
+  const rows = all.filter(r => !q || `${r.full_name} ${r.employee_code}`.toLowerCase().includes(q));
+  document.getElementById("overtime-body").innerHTML = rows.length ? rows.map(r => {
+    const emp = state.employees.get(r.employee_id) || {};
+    return `<tr data-tone="${r.ot > 0 ? "green" : "slate"}">
+      <td class="ui-sticky-left">${personCell(r.full_name, r.employee_code, emp.position_title)}</td>
+      <td class="text-right tabular-nums">${r.days.size}</td>
+      <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(r.reg)} jam</td>
+      <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(r.otInternal)} jam</td>
+      <td class="text-right tabular-nums whitespace-nowrap">${r.otScm ? `<span class="badge badge-blue">${fmtHours(r.otScm)} jam</span>` : '<span class="text-slate-400">0 jam</span>'}</td>
+      <td class="text-right tabular-nums whitespace-nowrap text-slate-600">${formatRupiah(r.rate)}</td>
+      <td class="text-right tabular-nums whitespace-nowrap font-semibold ui-sticky-right ${r.pay ? "text-emerald-700" : "text-slate-400"}">${formatRupiah(r.pay)}</td>
+    </tr>`;
+  }).join("") : emptyRow(7, "Belum ada data lembur pada periode ini.");
+}
+
+/* ---------- cuti ---------- */
+function renderLeaves() {
+  const rows = state.leaves;
+  const by = s => rows.filter(l => l.status === s);
+  const approvedDays = by("APPROVED").reduce((s, l) => s + Number(l.days_count || 0), 0);
+  document.getElementById("stats-leave").innerHTML =
+    staticStat(by("PENDING").length, "Menunggu keputusan") +
+    staticStat(by("APPROVED").length, "Disetujui") +
+    staticStat(by("REJECTED").length, "Ditolak") +
+    staticStat(approvedDays, "Total hari disetujui");
+
+  const pending = by("PENDING").length;
+  const tabCount = document.getElementById("tab-leave-pending");
+  tabCount.textContent = pending;
+  tabCount.classList.toggle("hidden", pending === 0);
+
+  document.getElementById("leaves-body").innerHTML = rows.length ? rows.map(l => {
+    const emp = state.employees.get(l.employee_id) || {};
+    return `<tr data-tone="${STATUS_TONE[l.status] || "slate"}">
+      <td class="ui-sticky-left">${personCell(l.full_name, l.employee_code, emp.position_title || l.department_name)}</td>
+      <td class="whitespace-nowrap">
+        <span class="ui-chip">${esc(l.leave_type)}</span>
+        <div class="text-xs text-slate-500 mt-1">Sisa kuota ${l.leave_quota} hari</div>
+      </td>
+      <td class="whitespace-nowrap">
+        <div>${fmtRange(l.start_date, l.end_date)}</div>
+        <div class="text-xs text-slate-500">${l.days_count} hari</div>
+      </td>
+      <td>${statusBadge(l.status)}</td>
+      <td class="text-slate-600"><div class="w-48 truncate" title="${esc(l.reason)}">${esc(l.reason)}</div></td>
+      <td class="text-right whitespace-nowrap ui-sticky-right">
+        ${l.status === "PENDING" ? `
+          <button type="button" onclick="decideLeave(${l.id}, 'REJECTED')" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700">Tolak</button>
+          <button type="button" onclick="decideLeave(${l.id}, 'APPROVED')" class="ui-btn ui-btn-primary ui-btn-sm">Setujui</button>
+        ` : `<span class="text-xs text-slate-500">oleh ${esc(l.reviewed_by || "-")}</span>`}
+      </td>
+    </tr>`;
+  }).join("") : emptyRow(6, "Belum ada pengajuan cuti.");
 }
 
 async function submitLeave(ev) {
@@ -269,13 +852,14 @@ async function decideLeave(id, decision) {
       method: "PATCH",
       body: JSON.stringify({ status: decision, reviewed_by: "HR Manager" }),
     });
-    showToast(`Pengajuan cuti di-${decision}`);
+    showToast(decision === "APPROVED" ? "Pengajuan cuti disetujui" : "Pengajuan cuti ditolak");
     await loadLeaves();
   } catch (err) {
     showToast(err.message, "error");
   }
 }
 
+window.addEventListener("hashchange", () => switchTab(location.hash.slice(1)));
 initAttendance();
 </script>
 {% endblock %}
