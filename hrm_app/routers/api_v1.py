@@ -13,6 +13,7 @@ from hrm_app.database import db_session
 from hrm_app.schemas import (
     ApplicantCreate,
     ApplicantStageUpdate,
+    ApprovalCallbackRequest,
     AttendanceCreate,
     EmployeeCreate,
     EmployeeUpdate,
@@ -441,6 +442,159 @@ def external_payment_callback(
         "INBOUND", partner["client_id"], "POST", path_str, 200, 2,
         f"batch={batch_code}, payment_status={effective_status}",
         f"Status payroll -> {new_status}", True,
+    )
+    return response_body
+
+
+@router.post("/api/v1/external/approvals/{approval_id}", tags=["External Integration API (Mitra)"])
+def external_approval_callback(
+    approval_id: int,
+    payload: ApprovalCallbackRequest,
+    request: Request,
+    partner: dict[str, Any] = Depends(get_current_partner),
+) -> dict[str, Any]:
+    """[Untuk Keuangan Kel. 2] Callback keputusan maker-checker approval (APPROVED/REJECTED/PENDING) untuk Payroll atau Budget."""
+    if partner.get("client_id") != "kel2_keuangan":
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "FORBIDDEN", "message": "Callback approval hanya menerima klien kel2_keuangan."},
+        )
+
+    idem_key = request.headers.get("Idempotency-Key", "").strip()
+    kind = (payload.kind or "").strip().upper()
+    decision = payload.status.upper()
+    ref = (payload.reference or "").strip()
+    decider = (payload.decided_by or "Keuangan").strip() or "Keuangan"
+    reason_txt = (payload.reason or "").strip()
+
+    canon = {
+        "approval_id": approval_id,
+        "kind": kind,
+        "reference": ref,
+        "status": decision,
+        "reason": reason_txt,
+        "decided_by": decider,
+        "result": payload.result,
+    }
+    payload_hash = hashlib.sha256(json.dumps(canon, sort_keys=True).encode("utf-8")).hexdigest()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    path_str = str(request.url.path)
+
+    with db_session() as conn:
+        if idem_key:
+            rec = conn.execute(
+                "SELECT * FROM idempotency_records WHERE idempotency_key = ?",
+                (idem_key,),
+            ).fetchone()
+            if rec:
+                if rec["payload_hash"] == payload_hash:
+                    cached = json.loads(rec["response_json"])
+                    record_integration_log(
+                        "INBOUND", partner["client_id"], "POST", path_str, 200, 1,
+                        f"approval_id={approval_id}, replay={idem_key}",
+                        f"Idempotent replay -> {cached.get('status')}", True,
+                    )
+                    return cached
+                record_integration_log(
+                    "INBOUND", partner["client_id"], "POST", path_str, 409, 1,
+                    f"approval_id={approval_id}, idem={idem_key}",
+                    "409 Idempotency conflict: payload berbeda", False,
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "IDEMPOTENCY_CONFLICT",
+                        "message": "Idempotency-Key sudah digunakan dengan payload berbeda.",
+                    },
+                )
+
+        new_status = decision
+        note_text = ""
+
+        if kind in ("PAYROLL_ACCRUAL", ""):
+            run = conn.execute("SELECT * FROM payroll_runs WHERE batch_code = ?", (ref,)).fetchone()
+            if run:
+                if decision == "REJECTED":
+                    new_status = "PAID" if run["status"] == "PAID" else "REJECTED"
+                    note_text = f"Ditolak Keuangan ({decider}): {reason_txt or 'Tanpa alasan'}"
+                    fin_ref = run["finance_batch_ref"] or f"APR-{approval_id}"
+                elif decision == "APPROVED":
+                    new_status = "PAID" if run["status"] == "PAID" else "SENT_TO_FINANCE"
+                    res_dict = payload.result if isinstance(payload.result, dict) else {}
+                    fin_ref = str(
+                        res_dict.get("finance_ref")
+                        or res_dict.get("reference_id")
+                        or run["finance_batch_ref"]
+                        or f"APR-{approval_id}"
+                    )
+                    note_text = f"Disetujui Keuangan ({decider}); diposting menunggu pembayaran."
+                else:
+                    new_status = run["status"]
+                    fin_ref = run["finance_batch_ref"] or f"APR-{approval_id}"
+                    note_text = f"Menunggu approval Keuangan (Approval #{approval_id})."
+
+                conn.execute(
+                    """
+                    UPDATE payroll_runs
+                    SET status = ?, finance_batch_ref = COALESCE(NULLIF(?, ''), finance_batch_ref),
+                        finance_note = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (new_status, fin_ref, note_text, now, run["id"]),
+                )
+            elif kind == "PAYROLL_ACCRUAL":
+                record_integration_log(
+                    "INBOUND", partner["client_id"], "POST", path_str, 404, 1,
+                    f"approval_id={approval_id}, reference={ref}", "Batch payroll tidak ditemukan", False,
+                )
+                raise HTTPException(status_code=404, detail=f"Batch payroll {ref} tidak ditemukan")
+
+        if kind == "BUDGET_RESERVATION" or (not note_text and ref):
+            mr = conn.execute("SELECT * FROM manpower_requests WHERE request_code = ?", (ref,)).fetchone()
+            if not mr:
+                record_integration_log(
+                    "INBOUND", partner["client_id"], "POST", path_str, 404, 1,
+                    f"approval_id={approval_id}, kind={kind}, reference={ref}",
+                    "Referensi approval tidak ditemukan", False,
+                )
+                raise HTTPException(status_code=404, detail=f"Referensi {ref} tidak ditemukan")
+            new_status = "APPROVED" if decision == "APPROVED" else ("REJECTED" if decision == "REJECTED" else "PENDING_APPROVAL")
+            note_text = f"Keputusan Keuangan ({decider}): {new_status}" + (f" - {reason_txt}" if reason_txt else "")
+            conn.execute(
+                "UPDATE manpower_requests SET finance_budget_status = ?, finance_ref = COALESCE(NULLIF(finance_ref, ''), ?) WHERE id = ?",
+                (new_status, f"APR-{approval_id}", mr["id"]),
+            )
+
+        if not note_text:
+            record_integration_log(
+                "INBOUND", partner["client_id"], "POST", path_str, 404, 1,
+                f"approval_id={approval_id}, kind={kind}, reference={ref}",
+                "Referensi approval tidak ditemukan", False,
+            )
+            raise HTTPException(status_code=404, detail=f"Referensi {ref or approval_id} tidak ditemukan")
+
+        response_body = {
+            "approval_id": approval_id,
+            "kind": kind,
+            "reference": ref,
+            "decision": decision,
+            "status": new_status,
+            "reason": reason_txt,
+            "finance_note": note_text,
+        }
+        if idem_key:
+            conn.execute(
+                """
+                INSERT INTO idempotency_records (idempotency_key, endpoint, payload_hash, status_code, response_json, created_at)
+                VALUES (?, ?, ?, 200, ?, ?)
+                """,
+                (idem_key, path_str, payload_hash, json.dumps(response_body, ensure_ascii=False), _utc_iso_now()),
+            )
+
+    record_integration_log(
+        "INBOUND", partner["client_id"], "POST", path_str, 200, 2,
+        f"approval_id={approval_id}, kind={kind}, ref={ref}, decision={decision}",
+        f"{new_status} | {note_text}", True,
     )
     return response_body
 

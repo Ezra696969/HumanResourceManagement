@@ -133,6 +133,17 @@ class PaymentCallbackRequest(BaseModel):
         return val
 
 
+class ApprovalCallbackRequest(BaseModel):
+    approval_id: Optional[int] = None
+    kind: str = ""
+    reference: str = ""
+    status: Literal["APPROVED", "REJECTED", "PENDING"]
+    reason: Optional[str] = None
+    decided_by: Optional[str] = None
+    decided_at: Optional[str] = None
+    result: Optional[dict[str, Any]] = None
+
+
 class PartnerConfigUpdate(BaseModel):
     partner_name: Optional[str] = None
     base_url: str

@@ -30,6 +30,7 @@
     <div class="text-xs text-slate-500">Batch & Status</div>
     <div class="mt-1 font-bold text-slate-900" id="sum-batch">-</div>
     <div class="mt-1" id="sum-status"></div>
+    <div class="mt-2 text-xs" id="sum-fin-note"></div>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
     <div class="text-xs text-slate-500">Total Gaji Kotor (Gross)</div>
@@ -101,6 +102,7 @@ async function loadPayroll() {
     document.getElementById("sum-ded").textContent = "Rp 0";
     document.getElementById("sum-net").textContent = "Rp 0";
     document.getElementById("sum-fin-ref").textContent = "";
+    document.getElementById("sum-fin-note").innerHTML = "";
     document.getElementById("payroll-items-body").innerHTML = `
       <tr><td colspan="8" class="p-6 text-center text-slate-400">
         Klik <b>"Hitung / Generate Payroll"</b> untuk menarik komisi CRM & lembur SCM lalu menghitung gaji periode ${esc(period)}.
@@ -117,7 +119,21 @@ async function loadPayroll() {
   document.getElementById("sum-net").textContent = formatRupiah(data.total_net);
   document.getElementById("sum-fin-ref").textContent = data.finance_batch_ref ? `Ref Keuangan: ${data.finance_batch_ref}` : "";
 
-  btnSub.classList.toggle("hidden", data.status !== "FINAL");
+  const noteEl = document.getElementById("sum-fin-note");
+  if (data.finance_note) {
+    if (data.status === "REJECTED") {
+      noteEl.innerHTML = `<div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg px-2.5 py-1.5 font-medium">${esc(data.finance_note)}</div>`;
+    } else if (data.status === "PAID") {
+      noteEl.innerHTML = `<div class="text-emerald-700 font-medium">${esc(data.finance_note)}</div>`;
+    } else {
+      noteEl.innerHTML = `<div class="text-slate-600">${esc(data.finance_note)}</div>`;
+    }
+  } else {
+    noteEl.innerHTML = "";
+  }
+
+  btnSub.textContent = data.status === "REJECTED" ? "📤 Kirim Ulang ke Keuangan" : "📤 Kirim ke Keuangan (Kel. 2)";
+  btnSub.classList.toggle("hidden", data.status !== "FINAL" && data.status !== "REJECTED");
   btnPoll.classList.toggle("hidden", data.status !== "SENT_TO_FINANCE");
 
   document.getElementById("payroll-items-body").innerHTML = data.items.map(it => {

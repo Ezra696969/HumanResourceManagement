@@ -396,7 +396,10 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         "total_net_minor": sum(line["net_salary_minor"] for line in lines),
         "lines": lines,
     }
-    idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
+    if str(payroll_run.get("status") or "").upper() == "REJECTED":
+        idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}:retry-{int(time.time())}"
+    else:
+        idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
     ok, code, data, partner = _call_partner(
         "keuangan",
         "POST",
@@ -409,8 +412,12 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
 
     fmap = partner["field_mapping"]
     ref_field = fmap.get("reference_field", "finance_ref")
-    finance_ref = str(data.get(ref_field) or data.get("reference_id") or f"FIN-{payroll_run['batch_code']}")
-    fin_note = str(data.get("message") or "PayrollAccrual diterima (POSTED) oleh Keuangan, menunggu pencairan.")
+    if isinstance(data, dict) and (code == 202 or str(data.get("status") or "").upper() == "PENDING") and data.get("approval_id"):
+        finance_ref = f"APR-{data['approval_id']}"
+        fin_note = f"Menunggu approval Keuangan (Approval #{data['approval_id']})."
+    else:
+        finance_ref = str(data.get(ref_field) or data.get("reference_id") or f"FIN-{payroll_run['batch_code']}")
+        fin_note = str(data.get("message") or "PayrollAccrual diterima (POSTED) oleh Keuangan, menunggu pencairan.")
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with db_session() as conn:

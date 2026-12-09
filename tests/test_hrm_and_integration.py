@@ -881,3 +881,72 @@ def test_integration_partner_preview_keuangan_10_rows(hrm_client):
         assert body["rows"][0]["kategori"] == "Anggaran Cost Center"
     finally:
         s_fin.should_exit = True
+
+
+def test_external_approval_callback_payroll_rejected_and_approved(hrm_client: TestClient):
+    """Memastikan POST /api/v1/external/approvals/{id} menyimpan status REJECTED + alasan & idempoten."""
+    gen = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
+    assert gen.status_code == 200
+
+    tok_crm = hrm_client.post("/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
+    forbid = hrm_client.post(
+        "/api/v1/external/approvals/1",
+        headers={"Authorization": f"Bearer {tok_crm}", "Idempotency-Key": "approval:1:crm"},
+        json={"kind": "PAYROLL_ACCRUAL", "reference": "PAY-2026-11", "status": "REJECTED", "reason": "x"},
+    )
+    assert forbid.status_code == 403
+
+    tok_fin = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
+    rej_payload = {
+        "approval_id": 1,
+        "kind": "PAYROLL_ACCRUAL",
+        "reference": "PAY-2026-11",
+        "status": "REJECTED",
+        "decided_by": "fin-demo",
+        "reason": "Biaya terlalu besar",
+        "result": None,
+    }
+    rej = hrm_client.post(
+        "/api/v1/external/approvals/1",
+        headers={"Authorization": f"Bearer {tok_fin}", "Idempotency-Key": "approval:1:REJECTED"},
+        json=rej_payload,
+    )
+    assert rej.status_code == 200
+    assert rej.json()["status"] == "REJECTED"
+
+    # Replay idempoten & konflik payload berbeda
+    replay = hrm_client.post(
+        "/api/v1/external/approvals/1",
+        headers={"Authorization": f"Bearer {tok_fin}", "Idempotency-Key": "approval:1:REJECTED"},
+        json=rej_payload,
+    )
+    assert replay.status_code == 200
+    conflict = hrm_client.post(
+        "/api/v1/external/approvals/1",
+        headers={"Authorization": f"Bearer {tok_fin}", "Idempotency-Key": "approval:1:REJECTED"},
+        json={**rej_payload, "status": "APPROVED"},
+    )
+    assert conflict.status_code == 409
+
+    pr = hrm_client.get("/api/v1/payroll/2026-11").json()
+    assert pr["status"] == "REJECTED"
+    assert "Biaya terlalu besar" in pr["finance_note"]
+
+    # Callback APPROVED mengembalikan ke SENT_TO_FINANCE (menunggu PAID)
+    apr = hrm_client.post(
+        "/api/v1/external/approvals/2",
+        headers={"Authorization": f"Bearer {tok_fin}", "Idempotency-Key": "approval:2:APPROVED"},
+        json={
+            "approval_id": 2,
+            "kind": "PAYROLL_ACCRUAL",
+            "reference": "PAY-2026-11",
+            "status": "APPROVED",
+            "decided_by": "fin-checker",
+            "result": {"finance_ref": "FIN-APR-2"},
+        },
+    )
+    assert apr.status_code == 200
+    assert apr.json()["status"] == "SENT_TO_FINANCE"
+    pr2 = hrm_client.get("/api/v1/payroll/2026-11").json()
+    assert pr2["status"] == "SENT_TO_FINANCE"
+    assert "Disetujui Keuangan" in pr2["finance_note"]
