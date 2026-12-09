@@ -1,37 +1,39 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-  <div class="flex flex-wrap items-center gap-3">
-    <label class="text-sm font-semibold text-slate-700">
-      Periode Gaji:
-      <input id="pay-period" type="month" value="{{ default_period }}" onchange="loadPayroll()" class="ml-2 border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-normal" />
-    </label>
-    <label class="text-xs text-slate-600 flex items-center gap-1.5 bg-slate-100 px-3 py-2 rounded-lg">
-      <input id="pay-sync-ext" type="checkbox" checked class="rounded" />
-      <span>Tarik Komisi CRM (Kel. 7) & Lembur SCM (Kel. 8)</span>
-    </label>
+<div class="no-print grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+  <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <label class="text-sm font-semibold text-slate-700">
+        Periode Gaji:
+        <input id="pay-period" type="month" value="{{ default_period }}" onchange="loadPayroll()" class="ml-2 border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-normal" />
+      </label>
+      <label class="text-xs text-slate-600 flex items-center gap-1.5 bg-slate-100 px-3 py-2 rounded-lg">
+        <input id="pay-sync-ext" type="checkbox" checked class="rounded" />
+        <span>Tarik Komisi CRM (Kel. 7) & Lembur SCM (Kel. 8)</span>
+      </label>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button onclick="generatePayrollBatch()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold">
+        ⚙️ Hitung / Generate Payroll
+      </button>
+      <button id="btn-submit-fin" onclick="submitToFinance()" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">
+        📤 Kirim ke Keuangan (Kel. 2)
+      </button>
+      <button id="btn-poll-fin" onclick="pollFinanceStatus()" class="hidden px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-semibold">
+        🔄 Cek Status Bayar Keuangan
+      </button>
+    </div>
   </div>
-  <div class="flex flex-wrap gap-2">
-    <button onclick="generatePayrollBatch()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold">
-      ⚙️ Hitung / Generate Payroll
-    </button>
-    <button id="btn-submit-fin" onclick="submitToFinance()" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">
-      📤 Kirim ke Keuangan (Kel. 2)
-    </button>
-    <button id="btn-poll-fin" onclick="pollFinanceStatus()" class="hidden px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-semibold">
-      🔄 Cek Status Bayar Keuangan
-    </button>
+  <div class="lg:col-span-1 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-center">
+    <div class="text-xs text-slate-500" id="sum-batch-meta">Batch Payroll</div>
+    <div class="mt-1 font-bold text-slate-900" id="sum-batch">Status Pembayaran Gaji</div>
+    <div class="mt-1.5" id="sum-status"></div>
+    <div class="mt-2 text-xs" id="sum-fin-note"></div>
   </div>
 </div>
 
 <!-- Summary Cards -->
-<div class="no-print grid grid-cols-1 sm:grid-cols-4 gap-4" id="payroll-summary-cards">
-  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs text-slate-500" id="sum-batch-meta">Batch Payroll</div>
-    <div class="mt-1 font-bold text-slate-900" id="sum-batch">Status Pembayaran Gaji</div>
-    <div class="mt-1" id="sum-status"></div>
-    <div class="mt-2 text-xs" id="sum-fin-note"></div>
-  </div>
+<div class="no-print grid grid-cols-1 sm:grid-cols-3 gap-4" id="payroll-summary-cards">
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
     <div class="text-xs text-slate-500">Total Gaji Kotor (Gross)</div>
     <div class="text-xl font-bold text-slate-900 mt-1" id="sum-gross">Rp 0</div>
@@ -51,16 +53,16 @@
 <div class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
   <div class="flex items-center justify-between mb-3">
     <h3 class="font-bold text-slate-900">Rincian Payroll Per Karyawan</h3>
-    <span class="text-xs text-slate-500">Komisi ditarik dari CRM · Lembur digabung dengan data SCM</span>
+    <span class="text-xs text-slate-500">Lembur digabung dengan data SCM · Potongan meliputi PPh 21, BPJS, dan Alpha</span>
   </div>
   <div class="table-wrap">
     <table class="w-full text-xs text-left">
       <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
         <tr>
           <th class="p-3">Karyawan</th>
-          <th class="p-3 text-right">Pokok + Tunj.</th>
+          <th class="p-3 text-right">Gaji Pokok</th>
+          <th class="p-3 text-right">Tunjangan</th>
           <th class="p-3 text-right">Lembur (SCM+Int)</th>
-          <th class="p-3 text-right">Komisi CRM</th>
           <th class="p-3 text-right">Potongan</th>
           <th class="p-3 text-right">Gaji Bersih</th>
           <th class="p-3">Catatan Integrasi</th>
@@ -164,14 +166,11 @@ async function loadPayroll() {
           <div class="font-semibold text-slate-900">${esc(it.employee_code)} · ${esc(it.full_name)}</div>
           <div class="text-[11px] text-slate-500">${esc(it.department_name)} (${esc(it.cost_center || '-')}) · ${esc(it.position_title)}</div>
         </td>
-        <td class="p-3 text-right">${formatRupiah(it.base_salary + it.fixed_allowance)}</td>
+        <td class="p-3 text-right">${formatRupiah(it.base_salary)}</td>
+        <td class="p-3 text-right">${formatRupiah(it.fixed_allowance)}</td>
         <td class="p-3 text-right">
           <div>${formatRupiah(it.overtime_pay)}</div>
           <div class="text-[11px] text-slate-400">${it.overtime_hours} jam</div>
-        </td>
-        <td class="p-3 text-right">
-          <div class="${it.crm_commission > 0 ? 'font-semibold text-purple-700' : 'text-slate-400'}">${formatRupiah(it.crm_commission)}</div>
-          ${it.crm_deals_count > 0 ? `<div class="text-[11px] text-slate-400">${it.crm_deals_count} deal</div>` : ''}
         </td>
         <td class="p-3 text-right text-rose-700">-${formatRupiah(totDed)}</td>
         <td class="p-3 text-right font-bold text-emerald-700">${formatRupiah(it.net_salary)}</td>
