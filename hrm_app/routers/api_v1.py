@@ -31,7 +31,9 @@ from hrm_app.seed_data import THEME_PRESETS, seed_database
 from hrm_app.services.integration_service import (
     check_budget_remaining_from_finance,
     check_partner_health,
+    fetch_partner_data_preview,
     fetch_scm_overtime,
+    invalidate_partner_token_cache,
     poll_payroll_status_from_finance,
     request_recruitment_budget_from_finance,
     submit_payroll_to_finance,
@@ -1223,6 +1225,7 @@ def update_partner(partner_key: str, payload: PartnerConfigUpdate) -> dict[str, 
             ),
         )
         updated = dict(conn.execute("SELECT * FROM integration_partners WHERE partner_key = ?", (partner_key,)).fetchone())
+    invalidate_partner_token_cache(partner_key)
     return _public_partner(updated)
 
 
@@ -1237,6 +1240,18 @@ def check_single_partner_health(partner_key: str) -> dict[str, Any]:
 @router.post("/api/v1/integration/partners/health-all", tags=["Internal HRM - Integration Hub"])
 def check_all_partners_health() -> list[dict[str, Any]]:
     return [check_partner_health(k) for k in ("keuangan", "crm", "scm")]
+
+
+@router.get("/api/v1/integration/partners/{partner_key}/preview", tags=["Internal HRM - Integration Hub"])
+def preview_partner_data(
+    partner_key: str,
+    period: str = Query(default=DEFAULT_PERIOD),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    try:
+        return fetch_partner_data_preview(partner_key, period=period, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @router.get("/api/v1/integration/clients", tags=["Internal HRM - Integration Hub"])

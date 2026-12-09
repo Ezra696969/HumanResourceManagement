@@ -89,27 +89,17 @@ def _build_auth_headers(partner: dict[str, Any], force_refresh: bool = False) ->
     return headers
 
 
-def _call_partner(
-    partner_key: str,
+def _request_partner_url(
+    partner: dict[str, Any],
     method: str,
-    endpoint_key: str,
-    path_params: dict[str, Any] | None = None,
+    url: str,
     params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
     require_auth: bool = True,
     extra_headers: dict[str, str] | None = None,
-) -> tuple[bool, int, Any, dict[str, Any]]:
-    """Memanggil API sistem mitra dengan pencatatan log dan dukungan adapter mapping."""
-    partner = _get_partner(partner_key)
-    if not partner["is_active"]:
-        return False, 503, {"error": f"Integrasi {partner_key} sedang dinonaktifkan."}, partner
-
-    ep_template = partner["endpoints"].get(endpoint_key)
-    if not ep_template:
-        return False, 400, {"error": f"Endpoint '{endpoint_key}' belum dikonfigurasi."}, partner
-
-    ep_path = ep_template.format(**(path_params or {}))
-    url = f"{partner['base_url'].rstrip('/')}/{ep_path.lstrip('/')}"
+) -> tuple[bool, int, Any]:
+    """Menjalankan request HTTP ke mitra dengan retry OAuth 401 dan pencatatan audit log."""
+    partner_key = partner["partner_key"]
     req_id = (extra_headers or {}).get("X-Request-ID") or str(uuid.uuid4())
     headers = (
         _build_auth_headers(partner)
@@ -162,7 +152,7 @@ def _call_partner(
             "OUTBOUND", partner_key, method.upper(), url, resp.status_code,
             ms, req_sum, res_sum, ok,
         )
-        return ok, resp.status_code, body_data, partner
+        return ok, resp.status_code, body_data
     except requests.RequestException as exc:
         ms = int((time.perf_counter() - t0) * 1000)
         err = {"error": f"Tidak dapat terhubung ke {partner['partner_name']} ({url}): {exc}"}
@@ -170,7 +160,40 @@ def _call_partner(
             "OUTBOUND", partner_key, method.upper(), url, 503, ms,
             json.dumps(json_body or params or {}, ensure_ascii=False), str(exc), False,
         )
-        return False, 503, err, partner
+        return False, 503, err
+
+
+def _call_partner(
+    partner_key: str,
+    method: str,
+    endpoint_key: str,
+    path_params: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+    json_body: dict[str, Any] | None = None,
+    require_auth: bool = True,
+    extra_headers: dict[str, str] | None = None,
+) -> tuple[bool, int, Any, dict[str, Any]]:
+    """Memanggil API sistem mitra dengan pencatatan log dan dukungan adapter mapping."""
+    partner = _get_partner(partner_key)
+    if not partner["is_active"]:
+        return False, 503, {"error": f"Integrasi {partner_key} sedang dinonaktifkan."}, partner
+
+    ep_template = partner["endpoints"].get(endpoint_key)
+    if not ep_template:
+        return False, 400, {"error": f"Endpoint '{endpoint_key}' belum dikonfigurasi."}, partner
+
+    ep_path = ep_template.format(**(path_params or {}))
+    url = f"{partner['base_url'].rstrip('/')}/{ep_path.lstrip('/')}"
+    ok, code, body_data = _request_partner_url(
+        partner=partner,
+        method=method,
+        url=url,
+        params=params,
+        json_body=json_body,
+        require_auth=require_auth,
+        extra_headers=extra_headers,
+    )
+    return ok, code, body_data, partner
 
 
 def _map_cost_center(cost_center: str, field_mapping: dict[str, Any]) -> str:
@@ -540,4 +563,262 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
         "finance_budget_status": new_status,
         "finance_ref": fin_ref,
         "detail": data,
+    }
+
+
+def invalidate_partner_token_cache(partner_key: str) -> None:
+    """Menghapus cache token OAuth outbound agar kredensial baru langsung dipakai."""
+    _OUTBOUND_TOKEN_CACHE.pop(partner_key, None)
+
+
+def _fmt_idr(val: Any) -> str:
+    """Memformat nilai integer rupiah bulat menjadi string Rp yang mudah dibaca."""
+    try:
+        num = int(round(float(val)))
+    except (TypeError, ValueError):
+        return str(val or "-")
+    prefix = "-Rp " if num < 0 else "Rp "
+    return f"{prefix}{abs(num):,}".replace(",", ".")
+
+
+def fetch_partner_data_preview(
+    partner_key: str,
+    period: str = DEFAULT_PERIOD,
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Mengambil katalog jenis data & maksimal N baris awal data live dari mitra terpilih."""
+    limit = max(1, min(int(limit), 50))
+    partner = _get_partner(partner_key)
+    all_rows: list[dict[str, Any]] = []
+    data_catalog: list[dict[str, str]] = []
+    error_msg: str | None = None
+    success = False
+
+    if partner_key == "keuangan":
+        dash_url = f"{partner['base_url'].rstrip('/')}/v1/dashboard"
+        dash_ok, dash_code, dash_data = _request_partner_url(
+            partner=partner,
+            method="GET",
+            url=dash_url,
+            params={"period": period},
+        )
+        dash_dict = dash_data if (dash_ok and isinstance(dash_data, dict)) else {}
+
+        # Kumpulkan target cost_center unik (dari mapping HRM dan dari ringkasan budgets dashboard)
+        target_ccs: list[str] = []
+        for raw_cc in ("CC-100", "CC-200", "CC-300", "CC-400", "CC-500"):
+            mapped = _map_cost_center(raw_cc, partner["field_mapping"])
+            if mapped not in target_ccs:
+                target_ccs.append(mapped)
+        for dash_cc in (dash_dict.get("budgets") or {}).keys():
+            if dash_cc not in target_ccs:
+                target_ccs.append(str(dash_cc))
+
+        budget_rows: list[dict[str, Any]] = []
+        for cc in target_ccs:
+            b_ok, b_code, b_data, _ = _call_partner(
+                "keuangan",
+                "GET",
+                "check_budget_remaining",
+                path_params={"cost_center": cc},
+                params={"period": period},
+            )
+            if b_ok and isinstance(b_data, dict):
+                rem = b_data.get("remaining_minor", b_data.get("remaining", 0))
+                budget_rows.append({
+                    "kategori": "Anggaran Cost Center",
+                    "kode": str(b_data.get("cost_center") or cc),
+                    "keterangan": f"Sisa anggaran periode {b_data.get('period') or period}",
+                    "nilai": _fmt_idr(rem),
+                    "periode_status": str(b_data.get("period") or period),
+                })
+
+        data_catalog = [
+            {
+                "nama_data": "Sisa Anggaran per Cost Center",
+                "endpoint": "/v1/budgets/{cost_center}/remaining?period=" + period,
+                "method": "GET",
+                "fungsi_hrm": "Validasi sisa anggaran departemen sebelum rekrutmen/payroll",
+                "status": "TERAMBIL" if budget_rows else "TIDAK_TERSEDIA",
+                "keterangan": f"{len(budget_rows)} cost center aktif ditemukan untuk periode {period}" if budget_rows else "Belum ada baris anggaran pada periode ini (404)",
+            },
+            {
+                "nama_data": "Ringkasan Dashboard, Laba Rugi & Neraca",
+                "endpoint": f"/v1/dashboard?period={period}",
+                "method": "GET",
+                "fungsi_hrm": "Posisi kas, piutang/utang, total sisa anggaran, laba rugi, dan neraca perusahaan",
+                "status": "TERAMBIL" if dash_ok else "TIDAK_TERSEDIA",
+                "keterangan": "Berhasil diambil dari server Keuangan" if dash_ok else f"Tidak tersedia / Mock endpoint (HTTP {dash_code})",
+            },
+            {
+                "nama_data": "Reservasi Anggaran Rekrutmen (H1-H4)",
+                "endpoint": partner["endpoints"].get("check_recruitment_budget", "/v1/budget-reservations"),
+                "method": "POST",
+                "fungsi_hrm": "Mengajukan penahanan anggaran saat ada Manpower Request baru",
+                "status": "SIAP_PAKAI",
+                "keterangan": "Dipanggil otomatis dari menu Rekrutmen & Pengajuan SDM",
+            },
+            {
+                "nama_data": "Akrual & Status Pembayaran Payroll (H5-H9)",
+                "endpoint": partner["endpoints"].get("submit_payroll", "/v1/payroll-accruals"),
+                "method": "POST / GET",
+                "fungsi_hrm": "Mengirim rekap gaji bulanan & mengecek status lunas (PAID) untuk slip gaji",
+                "status": "SIAP_PAKAI",
+                "keterangan": "Dipanggil dari menu Penggajian (Payroll)",
+            },
+        ]
+
+        all_rows.extend(budget_rows)
+        if dash_ok and dash_dict:
+            summary = dash_dict.get("summary") or {}
+            p_stat = str(summary.get("period_status") or period)
+            for label, key, ket in (
+                ("Kas Perusahaan", "cash_minor", "Saldo kas tunai/bank saat ini"),
+                ("Piutang Usaha", "receivables_minor", "Total tagihan pelanggan yang belum lunas"),
+                ("Utang Usaha", "payables_minor", "Total kewajiban tagihan supplier"),
+                ("Pembayaran Pending", "pending_payments_minor", f"{summary.get('pending_payments_count', 0)} pembayaran menunggu checker"),
+                ("Total Sisa Anggaran", "budget_remaining_minor", "Akumulasi sisa anggaran aktif Keuangan"),
+            ):
+                if key in summary:
+                    all_rows.append({
+                        "kategori": "Ringkasan Keuangan",
+                        "kode": key,
+                        "keterangan": f"{label} ({ket})",
+                        "nilai": _fmt_idr(summary.get(key)),
+                        "periode_status": p_stat,
+                    })
+
+            pl = dash_dict.get("profit_loss") or {}
+            pl_per = str(pl.get("period") or period)
+            for label, key in (
+                ("Pendapatan (Revenue)", "revenue_minor"),
+                ("Retur Penjualan", "retur_minor"),
+                ("Beban Gaji", "salary_expense_minor"),
+                ("Laba / Rugi Bersih", "profit_minor"),
+            ):
+                if key in pl:
+                    all_rows.append({
+                        "kategori": "Laba Rugi",
+                        "kode": label,
+                        "keterangan": f"Komponen laba rugi periode {pl_per}",
+                        "nilai": _fmt_idr(pl.get(key)),
+                        "periode_status": pl_per,
+                    })
+
+            bs = dash_dict.get("balance_sheet") or {}
+            as_of = str(bs.get("as_of") or dash_dict.get("as_of") or period)
+            if bs:
+                liab = bs.get("liabilities") or {}
+                for kode, ket, val in (
+                    ("Total Aset", "Akumulasi Kas, Piutang, Persediaan, PPN Masukan", bs.get("total_assets_minor")),
+                    ("Total Liabilitas & Ekuitas", f"Neraca seimbang: {'Ya' if bs.get('balanced') else 'Tidak'}", bs.get("total_liabilities_equity_minor")),
+                    ("Ekuitas", "Modal & saldo laba ditahan", bs.get("equity_minor")),
+                    ("Utang Gaji", "Kewajiban gaji periode berjalan", liab.get("Utang Gaji")),
+                ):
+                    if val is not None:
+                        all_rows.append({
+                            "kategori": "Neraca",
+                            "kode": kode,
+                            "keterangan": ket,
+                            "nilai": _fmt_idr(val),
+                            "periode_status": as_of,
+                        })
+
+            customers = (dash_dict.get("receivables") or {}).get("customers") or []
+            for cust in customers[:5]:
+                all_rows.append({
+                    "kategori": "Piutang Pelanggan",
+                    "kode": str(cust.get("customer_id") or "-"),
+                    "keterangan": f"Jatuh tempo (overdue): {_fmt_idr(cust.get('overdue_minor', 0))}",
+                    "nilai": _fmt_idr(cust.get("outstanding_minor", 0)),
+                    "periode_status": str(dash_dict.get("as_of") or period),
+                })
+
+        success = bool(all_rows) or dash_ok
+        if not success:
+            error_msg = f"Gagal mengambil data dari Keuangan (HTTP {dash_code})"
+
+    elif partner_key == "crm":
+        fmap = partner["field_mapping"]
+        q_param = fmap.get("period_query_param", "periode")
+        ok, code, data, _ = _call_partner("crm", "GET", "get_commissions", params={q_param: period})
+        items_key = fmap.get("items_key", "items")
+        raw_items = (data if isinstance(data, list) else data.get(items_key, [])) if (ok and isinstance(data, (list, dict))) else []
+        emp_field = fmap.get("employee_code_field", "kode_karyawan")
+        comm_field = fmap.get("commission_field", "total_komisi")
+        deals_field = fmap.get("deals_count_field", "jumlah_deal")
+
+        data_catalog = [
+            {
+                "nama_data": "Rekap Komisi Sales per Karyawan",
+                "endpoint": f"{partner['endpoints'].get('get_commissions', '/v1/sales/komisi')}?{q_param}={period}",
+                "method": "GET",
+                "fungsi_hrm": "Menghitung komponen komisi otomatis pada Payroll tim Sales",
+                "status": "TERAMBIL" if ok else "GAGAL",
+                "keterangan": f"{len(raw_items)} baris data komisi diterima" if ok else f"Gagal mengambil data (HTTP {code})",
+            }
+        ]
+        for item in raw_items:
+            ecode = str(item.get(emp_field, "")).strip() or "-"
+            deals = int(float(item.get(deals_field, 0) or 0))
+            comm = int(float(item.get(comm_field, 0) or 0))
+            all_rows.append({
+                "kategori": "Komisi Sales",
+                "kode": ecode,
+                "keterangan": f"{item.get('nama', 'Sales')} ({deals} deal)",
+                "nilai": _fmt_idr(comm),
+                "periode_status": period,
+            })
+        success = ok
+        if not success:
+            error_msg = f"Gagal mengambil data dari CRM (HTTP {code})"
+
+    elif partner_key == "scm":
+        fmap = partner["field_mapping"]
+        q_param = fmap.get("period_query_param", "periode")
+        ok, code, data, _ = _call_partner("scm", "GET", "get_overtime", params={q_param: period})
+        items_key = fmap.get("items_key", "items")
+        raw_items = (data if isinstance(data, list) else data.get(items_key, [])) if (ok and isinstance(data, (list, dict))) else []
+        emp_field = fmap.get("employee_code_field", "kode_karyawan")
+        ot_field = fmap.get("overtime_hours_field", "total_jam_lembur")
+        note_field = fmap.get("note_field", "catatan")
+
+        data_catalog = [
+            {
+                "nama_data": "Rekap Jam Lembur Operasional Pabrik/Gudang",
+                "endpoint": f"{partner['endpoints'].get('get_overtime', '/v1/operasional/lembur')}?{q_param}={period}",
+                "method": "GET",
+                "fungsi_hrm": "Sinkronisasi jam lembur ke absensi (SCM_SYNC) & perhitungan gaji lembur",
+                "status": "TERAMBIL" if ok else "GAGAL",
+                "keterangan": f"{len(raw_items)} baris data lembur diterima" if ok else f"Gagal mengambil data (HTTP {code})",
+            }
+        ]
+        for item in raw_items:
+            ecode = str(item.get(emp_field, "")).strip() or "-"
+            hours = float(item.get(ot_field, 0) or 0)
+            note = str(item.get(note_field) or "Jam lembur operasional")
+            all_rows.append({
+                "kategori": "Lembur Operasional",
+                "kode": ecode,
+                "keterangan": note,
+                "nilai": f"{hours:g} jam",
+                "periode_status": period,
+            })
+        success = ok
+        if not success:
+            error_msg = f"Gagal mengambil data dari SCM (HTTP {code})"
+
+    preview_rows = [{**row, "no": idx} for idx, row in enumerate(all_rows[:limit], start=1)]
+    return {
+        "partner_key": partner_key,
+        "partner_name": partner["partner_name"],
+        "group_label": partner["group_label"],
+        "base_url": partner["base_url"],
+        "period": period,
+        "limit": limit,
+        "success": success,
+        "error": error_msg,
+        "data_catalog": data_catalog,
+        "total_rows": len(all_rows),
+        "rows": preview_rows,
     }

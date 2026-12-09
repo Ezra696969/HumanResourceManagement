@@ -851,3 +851,45 @@ def test_external_manpower_list_emits_finance_reference(hrm_client: TestClient):
     assert rows, "harus ada minimal satu permintaan"
     assert "finance_reference" in rows[0]
     assert "finance_ref" not in rows[0], "nama kolom internal tidak boleh bocor ke kontrak"
+
+
+def test_integration_partner_preview_keuangan_10_rows(hrm_client):
+    """Memastikan halaman /integration dan endpoint preview partner Keuangan mengembalikan katalog & <= 10 baris awal."""
+    from mocks.mock_keuangan import app as fin_app
+
+    page = hrm_client.get("/integration")
+    assert page.status_code == 200
+    assert "preview-partner" in page.text
+    assert "preview-rows" in page.text
+
+    p_fin = _free_port()
+    s_fin = _start_uvicorn_bg(fin_app, p_fin)
+    try:
+        keu = next(p for p in hrm_client.get("/api/v1/integration/partners").json() if p["partner_key"] == "keuangan")
+        upd = hrm_client.put(
+            "/api/v1/integration/partners/keuangan",
+            json={
+                "base_url": f"http://127.0.0.1:{p_fin}",
+                "auth_type": keu["auth_type"],
+                "token_endpoint": keu["token_endpoint"],
+                "client_id": keu["client_id"],
+                "client_secret": keu["client_secret"],
+                "api_key_header": keu["api_key_header"],
+                "api_key_value": keu["api_key_value"],
+                "endpoints": keu["endpoints"],
+                "field_mapping": keu["field_mapping"],
+                "is_active": True,
+            },
+        )
+        assert upd.status_code == 200
+
+        prev = hrm_client.get("/api/v1/integration/partners/keuangan/preview?period=2026-11&limit=10")
+        assert prev.status_code == 200
+        body = prev.json()
+        assert body["partner_key"] == "keuangan"
+        assert body["success"] is True
+        assert len(body["data_catalog"]) >= 3
+        assert 1 <= len(body["rows"]) <= 10
+        assert body["rows"][0]["kategori"] == "Anggaran Cost Center"
+    finally:
+        s_fin.should_exit = True

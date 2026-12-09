@@ -22,11 +22,76 @@
   <div id="partner-cards" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
 </div>
 
+<!-- Pratinjau Data Mitra Terpilih (Katalog Data & 10 Baris Awal) -->
+<div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 class="font-bold text-slate-900">2. Pratinjau Data Mitra Terpilih (Katalog Data &amp; 10 Baris Awal)</h3>
+      <p class="text-xs text-slate-500">Pilih mitra (mis. Keuangan) untuk melihat daftar data yang diambil HRM beserta 10 baris awal data live</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <select id="preview-partner" onchange="selectPartnerPreview(this.value)" class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white">
+        <option value="keuangan" selected>Keuangan — Kel. 2</option>
+        <option value="crm">CRM — Kel. 7</option>
+        <option value="scm">SCM — Kel. 8</option>
+      </select>
+      <input id="preview-period" value="2026-11" placeholder="YYYY-MM" class="w-24 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+      <button onclick="loadPartnerPreview()" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">
+        🔄 Muat Data (10 Baris Awal)
+      </button>
+    </div>
+  </div>
+
+  <div id="partner-preview-box" class="space-y-4">
+    <div id="preview-status-banner" class="text-xs text-slate-500">Memuat pratinjau data mitra...</div>
+
+    <div>
+      <h4 class="text-xs font-bold uppercase text-slate-600 mb-2">A. Daftar Data yang Diambil HRM dari Mitra</h4>
+      <div class="table-wrap">
+        <table class="w-full text-xs text-left">
+          <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+            <tr>
+              <th class="p-2.5">Nama Data</th>
+              <th class="p-2.5">Method &amp; Endpoint</th>
+              <th class="p-2.5">Fungsi di HRM</th>
+              <th class="p-2.5">Status</th>
+              <th class="p-2.5">Keterangan</th>
+            </tr>
+          </thead>
+          <tbody id="preview-catalog" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h4 class="text-xs font-bold uppercase text-slate-600">B. 10 Baris Awal Data Live</h4>
+        <span id="preview-rows-meta" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">-</span>
+      </div>
+      <div class="table-wrap">
+        <table class="w-full text-xs text-left">
+          <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+            <tr>
+              <th class="p-2.5 w-10">No</th>
+              <th class="p-2.5">Kategori</th>
+              <th class="p-2.5">Kode / Akun</th>
+              <th class="p-2.5">Keterangan</th>
+              <th class="p-2.5">Nilai</th>
+              <th class="p-2.5">Periode / Status</th>
+            </tr>
+          </thead>
+          <tbody id="preview-rows" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Inbound API Clients (Provider untuk Kel. 2, 7, 8) -->
 <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h3 class="font-bold text-slate-900">2. Kredensial Inbound API HRM (Kel. 2, 7, 8 memanggil HRM)</h3>
+      <h3 class="font-bold text-slate-900">3. Kredensial Inbound API HRM (Kel. 2, 7, 8 memanggil HRM)</h3>
       <p class="text-xs text-slate-500">
         Mitra meminta token via <code class="bg-slate-100 px-1 rounded">POST /oauth/token</code> lalu memakai <code class="bg-slate-100 px-1 rounded">Authorization: Bearer &lt;token&gt;</code> untuk akses <code class="bg-slate-100 px-1 rounded">/api/v1/external/...</code>
       </p>
@@ -55,10 +120,16 @@
 <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h3 class="font-bold text-slate-900">3. Audit Log Pertukaran Data Real-Time (Inbound & Outbound)</h3>
+      <h3 class="font-bold text-slate-900">4. Audit Log Pertukaran Data Real-Time (Inbound & Outbound)</h3>
       <p class="text-xs text-slate-500">Bukti autentikasi (401/200) dan pertukaran JSON lintas sistem untuk laporan UAS</p>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
+      <select id="log-partner-filter" onchange="renderLogs()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+        <option value="all">Semua Partner</option>
+        <option value="keuangan">Keuangan (outbound &amp; kel2_keuangan)</option>
+        <option value="crm">CRM (outbound &amp; kel7_crm)</option>
+        <option value="scm">SCM (outbound &amp; kel8_scm)</option>
+      </select>
       <button onclick="loadLogs()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:bg-slate-50">Refresh</button>
     </div>
   </div>
@@ -164,30 +235,112 @@
 {% block scripts %}
 <script>
 let PARTNERS = [];
+let SELECTED_PARTNER = "keuangan";
+let CACHED_LOGS = [];
 
 async function initIntegrationPage() {
   await Promise.all([loadPartners(), loadInboundClients(), loadLogs()]);
+  await loadPartnerPreview(SELECTED_PARTNER);
+}
+
+function renderPartnerCards() {
+  document.getElementById("partner-cards").innerHTML = PARTNERS.map(p => {
+    const isSel = p.partner_key === SELECTED_PARTNER;
+    const cardCls = isSel
+      ? "border-2 border-indigo-500 ring-2 ring-indigo-100 rounded-xl p-4 bg-indigo-50/40 flex flex-col justify-between gap-3"
+      : "border border-slate-200 rounded-xl p-4 bg-slate-50 flex flex-col justify-between gap-3";
+    return `
+      <div class="${cardCls}">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase text-blue-700">${esc(p.group_label)}</span>
+            ${statusBadge(p.last_health_status)}
+          </div>
+          <div class="font-bold text-slate-900 mt-1">${esc(p.partner_name)}</div>
+          <div class="text-xs font-mono text-slate-600 break-all mt-1">${esc(p.base_url)}</div>
+          <div class="text-[11px] text-slate-500 mt-1">Auth: <b>${esc(p.auth_type)}</b> · Client: <code>${esc(p.client_id || "-")}</code></div>
+        </div>
+        <div class="flex gap-2 pt-2 border-t border-slate-200">
+          <button onclick="selectPartnerPreview('${esc(p.partner_key)}')" class="flex-1 py-1.5 text-xs bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-semibold">📊 Lihat Data</button>
+          <button onclick="pingSingle('${esc(p.partner_key)}')" class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg hover:bg-slate-100 font-semibold">Ping</button>
+          <button onclick="openPartnerModal('${esc(p.partner_key)}')" class="px-2.5 py-1.5 text-xs bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold">Edit Adapter</button>
+        </div>
+      </div>
+    `;
+  }).join("");
 }
 
 async function loadPartners() {
   PARTNERS = await apiFetch("/api/v1/integration/partners");
-  document.getElementById("partner-cards").innerHTML = PARTNERS.map(p => `
-    <div class="border border-slate-200 rounded-xl p-4 bg-slate-50 flex flex-col justify-between gap-3">
-      <div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-bold uppercase text-blue-700">${esc(p.group_label)}</span>
-          ${statusBadge(p.last_health_status)}
-        </div>
-        <div class="font-bold text-slate-900 mt-1">${esc(p.partner_name)}</div>
-        <div class="text-xs font-mono text-slate-600 break-all mt-1">${esc(p.base_url)}</div>
-        <div class="text-[11px] text-slate-500 mt-1">Auth: <b>${esc(p.auth_type)}</b> · Client: <code>${esc(p.client_id || "-")}</code></div>
+  renderPartnerCards();
+}
+
+async function selectPartnerPreview(key) {
+  SELECTED_PARTNER = key || "keuangan";
+  const sel = document.getElementById("preview-partner");
+  if (sel && sel.value !== SELECTED_PARTNER) sel.value = SELECTED_PARTNER;
+  renderPartnerCards();
+  await loadPartnerPreview(SELECTED_PARTNER);
+}
+
+async function loadPartnerPreview(partnerKey) {
+  const key = partnerKey || document.getElementById("preview-partner").value || SELECTED_PARTNER;
+  SELECTED_PARTNER = key;
+  const period = (document.getElementById("preview-period").value || "2026-11").trim();
+  const banner = document.getElementById("preview-status-banner");
+  const catBody = document.getElementById("preview-catalog");
+  const rowsBody = document.getElementById("preview-rows");
+  const metaEl = document.getElementById("preview-rows-meta");
+
+  banner.innerHTML = `<span class="text-indigo-700 font-semibold">Mengambil data dari ${esc(key)} (periode ${esc(period)})...</span>`;
+  catBody.innerHTML = "";
+  rowsBody.innerHTML = `<tr><td colspan="6" class="p-3 text-center text-slate-400">Memuat data...</td></tr>`;
+
+  try {
+    const res = await apiFetch(`/api/v1/integration/partners/${encodeURIComponent(key)}/preview?period=${encodeURIComponent(period)}&limit=10`);
+    const badgeCls = res.success ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-amber-800";
+    banner.innerHTML = `
+      <div class="border ${badgeCls} rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <span><b>${esc(res.group_label)} — ${esc(res.partner_name)}</b> (<code class="text-[11px]">${esc(res.base_url)}</code>)</span>
+        <span>${res.success ? "✅ Data live berhasil diambil" : "⚠️ " + esc(res.error || "Data belum tersedia")}</span>
       </div>
-      <div class="flex gap-2 pt-2 border-t border-slate-200">
-        <button onclick="pingSingle('${esc(p.partner_key)}')" class="flex-1 py-1.5 text-xs bg-white border border-slate-300 rounded-lg hover:bg-slate-100 font-semibold">Ping</button>
-        <button onclick="openPartnerModal('${esc(p.partner_key)}')" class="flex-1 py-1.5 text-xs bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold">Edit Adapter</button>
-      </div>
-    </div>
-  `).join("");
+    `;
+
+    catBody.innerHTML = (res.data_catalog || []).map(c => {
+      const okCat = c.status === "TERAMBIL" || c.status === "SIAP_PAKAI";
+      const stCls = c.status === "TERAMBIL" ? "badge-green" : (c.status === "SIAP_PAKAI" ? "badge-blue" : "badge-red");
+      return `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5 font-semibold text-slate-900">${esc(c.nama_data)}</td>
+          <td class="p-2.5 font-mono text-slate-700"><span class="font-bold">${esc(c.method)}</span> ${esc(c.endpoint)}</td>
+          <td class="p-2.5 text-slate-600">${esc(c.fungsi_hrm)}</td>
+          <td class="p-2.5"><span class="badge ${stCls}">${esc(c.status)}</span></td>
+          <td class="p-2.5 text-slate-600">${esc(c.keterangan)}</td>
+        </tr>
+      `;
+    }).join("") || `<tr><td colspan="5" class="p-3 text-center text-slate-400">Tidak ada katalog data.</td></tr>`;
+
+    const rows = res.rows || [];
+    metaEl.textContent = `Menampilkan ${rows.length} dari ${res.total_rows ?? rows.length} baris (maks. 10 baris awal)`;
+    if (!rows.length) {
+      rowsBody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">Belum ada baris data live untuk ${esc(key)} pada periode ${esc(period)}.</td></tr>`;
+    } else {
+      rowsBody.innerHTML = rows.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5 text-slate-500 font-semibold">${esc(r.no)}</td>
+          <td class="p-2.5"><span class="badge badge-blue">${esc(r.kategori)}</span></td>
+          <td class="p-2.5 font-mono font-semibold text-slate-900">${esc(r.kode)}</td>
+          <td class="p-2.5 text-slate-700">${esc(r.keterangan)}</td>
+          <td class="p-2.5 font-mono font-semibold text-slate-900 whitespace-nowrap">${esc(r.nilai)}</td>
+          <td class="p-2.5 font-mono text-slate-600">${esc(r.periode_status)}</td>
+        </tr>
+      `).join("");
+    }
+    await loadLogs();
+  } catch (err) {
+    banner.innerHTML = `<div class="border bg-rose-50 border-rose-200 text-rose-800 rounded-lg px-3 py-2">Gagal memuat pratinjau: ${esc(err.message)}</div>`;
+    rowsBody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-rose-600">${esc(err.message)}</td></tr>`;
+  }
 }
 
 function openPartnerModal(key) {
@@ -302,7 +455,20 @@ async function deleteClient(cid) {
 }
 
 async function loadLogs() {
-  const rows = await apiFetch("/api/v1/integration/logs?limit=60");
+  CACHED_LOGS = await apiFetch("/api/v1/integration/logs?limit=60");
+  renderLogs();
+}
+
+function renderLogs() {
+  const filterVal = (document.getElementById("log-partner-filter")?.value || "all").toLowerCase();
+  const matchKeys = {
+    keuangan: ["keuangan", "kel2_keuangan", "hrm-kel12"],
+    crm: ["crm", "kel7_crm"],
+    scm: ["scm", "kel8_scm"],
+  };
+  const rows = filterVal === "all"
+    ? CACHED_LOGS
+    : CACHED_LOGS.filter(l => (matchKeys[filterVal] || [filterVal]).includes((l.partner_key || "").toLowerCase()));
   const body = document.getElementById("logs-body");
   if (!rows.length) {
     body.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-slate-400">Belum ada log integrasi.</td></tr>`;
