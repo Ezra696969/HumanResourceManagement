@@ -396,10 +396,7 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         "total_net_minor": sum(line["net_salary_minor"] for line in lines),
         "lines": lines,
     }
-    if str(payroll_run.get("status") or "").upper() == "REJECTED":
-        idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}:retry-{int(time.time())}"
-    else:
-        idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
+    idem_key = f"payroll-accrual:{payroll_run['batch_code']}:{payroll_run['period']}"
     ok, code, data, partner = _call_partner(
         "keuangan",
         "POST",
@@ -408,6 +405,10 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
         extra_headers={"Idempotency-Key": idem_key},
     )
     if not ok:
+        if code == 409:
+            # Sudah ada di Keuangan (IDEMPOTENCY_CONFLICT/PAYROLL_EXISTS): sinkronkan status, jangan kirim ulang dengan key baru.
+            synced = poll_payroll_status_from_finance(payroll_run["batch_code"])
+            return {"success": bool(synced.get("success")), "status_code": code, "error": data, "synced": synced}
         return {"success": False, "status_code": code, "error": data}
 
     fmap = partner["field_mapping"]
@@ -447,6 +448,25 @@ def poll_payroll_status_from_finance(batch_code: str) -> dict[str, Any]:
         path_params={"run_id": batch_code, "batch_code": batch_code},
     )
     if not ok:
+        if code == 404:
+            # Selama approval PENDING accrual belum terposting di Keuangan (404 wajar):
+            # laporkan PENDING_APPROVAL, jangan gagalkan sinkronisasi di UI.
+            with db_session() as conn:
+                run = conn.execute(
+                    "SELECT finance_batch_ref FROM payroll_runs WHERE batch_code = ?",
+                    (batch_code,),
+                ).fetchone()
+            fin_ref = str(run["finance_batch_ref"] or "") if run else ""
+            if fin_ref.startswith("APR-"):
+                return {
+                    "success": True,
+                    "status_code": code,
+                    "batch_code": batch_code,
+                    "remote_status": "PENDING",
+                    "payment_status": "UNPAID",
+                    "local_status": "PENDING_APPROVAL",
+                    "detail": data,
+                }
         return {"success": False, "status_code": code, "error": data}
 
     fmap = partner["field_mapping"]

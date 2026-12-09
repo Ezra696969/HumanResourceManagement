@@ -165,6 +165,23 @@ def get_current_partner(token_info: dict[str, Any] = Depends(verify_bearer_token
     """Mengembalikan identitas partner terautentikasi."""
     return token_info
 
+def require_scope(required: str):
+    """Factory dependency: token Bearer wajib memiliki scope tertentu (read/write)."""
+    def _check(request: Request, token_info: dict[str, Any] = Depends(verify_bearer_token)) -> dict[str, Any]:
+        granted = {s.strip() for s in str(token_info.get("scopes") or "").split(",") if s.strip()}
+        if required not in granted:
+            record_integration_log(
+                "INBOUND", token_info.get("client_id", "unknown"), request.method, str(request.url.path), 403, 0,
+                f"wajib scope {required}", f"Scope token: {sorted(granted)}", False,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Token tidak memiliki scope '{required}' yang diwajibkan endpoint ini.",
+            )
+        return token_info
+    return _check
+
+
 
 # ---------------------------------------------------------------------------
 # Login UI operator (bukan untuk mitra; mitra memakai Bearer di /api/v1/external)

@@ -132,7 +132,7 @@ HRM sebagai pemilik master **Cost Center** (`CC-100` s.d. `CC-500`) mengirimkan 
 > **Catatan Penyambungan ke Server Asli `Keuangan-Manufaktur` (Demo Lintas Laptop):**
 > - Kredensial OAuth Keuangan default: `client_id = "hrm-kel12"`, `client_secret = "demo"`, dan health endpoint `/healthz` (otomatis didukung oleh fallback `/health` -> `/healthz` di HRM).
 > - Jika tabel `budgets` Keuangan memakai kode `WH-01`/`PRD-01`, tambahkan `"cost_center_map": {"CC-100": "WH-01", "CC-200": "PRD-01", "CC-300": "WH-01", "CC-400": "WH-01", "CC-500": "WH-01"}` pada *field mapping* partner Keuangan melalui menu **Integration Hub -> Edit Adapter** tanpa mengubah kode HRM.
-> - Payload `POST /v1/payroll-accruals` mengirim upah kotor hasil kerja (`gross_salary_minor = net + pph21 + bpjs`) dan `absent_deduction_minor = 0` agar lolos validasi jurnal `Keuangan-Manufaktur` sementara rincian potongan Alpha tetap tercatat utuh di slip gaji internal HRM.
+> - Payload `POST /v1/payroll-accruals` mengirim `gross_salary_minor = net_salary_minor + tax_pph21_minor + bpjs_deduction_minor + absent_deduction_minor` per baris, dengan `absent_deduction_minor` terisi sesuai potongan absensi/Alpha. Absent mengurangi beban gaji yang diakui Keuangan (beban = `net + PPh21 + BPJS`); total seluruh baris wajib sama persis dengan total batch.
 
 ### B. CRM (Kelompok 7)
 - `GET /v1/sales/komisi?periode=2026-11` → HRM menarik daftar komisi sales B2B/OEM per `kode_karyawan` untuk dihitung otomatis ke Payroll.

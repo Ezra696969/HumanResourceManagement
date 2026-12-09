@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS employees (
     bank_name TEXT DEFAULT 'BCA',
     bank_account TEXT DEFAULT '',
     leave_quota INTEGER NOT NULL DEFAULT 12,
+    k3_expiry_date TEXT,
     notes TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
@@ -238,6 +239,9 @@ def init_schema(db_path: Path | None = None) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(manpower_requests)").fetchall()}
         if "period" not in cols:
             conn.execute("ALTER TABLE manpower_requests ADD COLUMN period TEXT NOT NULL DEFAULT '2026-11'")
+        emp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(employees)").fetchall()}
+        if "k3_expiry_date" not in emp_cols:
+            conn.execute("ALTER TABLE employees ADD COLUMN k3_expiry_date TEXT")
         # Data lama menyimpan secret plaintext. Hash sekali di tempat agar verifikasi baru berlaku.
         from hrm_app.auth import hash_secret  # impor lokal: auth mengimpor database
 

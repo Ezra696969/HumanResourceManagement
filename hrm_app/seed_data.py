@@ -174,8 +174,8 @@ DEFAULT_PARTNERS = [
 ]
 
 DEFAULT_INBOUND_CLIENTS = [
-    ("kel2_keuangan", "secret-kel2-keuangan", "Kelompok 2 - Keuangan", "read,write"),
-    ("kel7_crm", "secret-kel7-crm", "Kelompok 7 - CRM", "read"),
+    ("kel2_keuangan", "secret-kel2-keuangan", "Kelompok 2 - Keuangan", "write"),
+    ("kel7_crm", "secret-kel7-crm", "Kelompok 7 - CRM", "read,write"),
     ("kel8_scm", "secret-kel8-scm", "Kelompok 8 - SCM", "read,write"),
 ]
 
@@ -196,6 +196,14 @@ def _clear_business_tables(conn) -> None:
         "company_profile",
     ):
         conn.execute(f"DELETE FROM {tbl}")
+
+def _apply_env_base_url_overrides(conn) -> None:
+    """Timpa base_url partner dari env KEUANGAN_BASE_URL/CRM_BASE_URL/SCM_BASE_URL bila terisi (pola cloud_entry.py)."""
+    for partner_key, env_name in (("keuangan", "KEUANGAN_BASE_URL"), ("crm", "CRM_BASE_URL"), ("scm", "SCM_BASE_URL")):
+        url = os.environ.get(env_name, "").strip().rstrip("/")
+        if url:
+            conn.execute("UPDATE integration_partners SET base_url = ? WHERE partner_key = ?", (url, partner_key))
+
 
 
 def seed_database(
@@ -223,6 +231,7 @@ def seed_database(
             )
         existing_profile = conn.execute("SELECT theme_key FROM company_profile WHERE id = 1").fetchone()
         if existing_profile and not force_reset:
+            _apply_env_base_url_overrides(conn)
             return {"seeded": False, "theme_key": existing_profile["theme_key"]}
 
         if force_reset:
@@ -245,6 +254,7 @@ def seed_database(
             dept_id_map[code] = int(cur.lastrowid)
 
         emp_id_map: dict[str, int] = {}
+        k3_seed = {"EMP-002": "2028-06-30", "EMP-003": "2029-12-31", "EMP-004": "2025-06-30", "EMP-007": "2026-01-15"}
         for emp in preset["employees"]:
             (
                 emp_code, full_name, email, phone, dept_code, pos_title,
@@ -256,13 +266,13 @@ def seed_database(
                 INSERT INTO employees (
                     employee_code, full_name, email, phone, department_id, position_title,
                     employment_type, integration_role, status, join_date, base_salary,
-                    fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 12, ?, ?)
+                    fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, k3_expiry_date, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 12, ?, ?, ?)
                 """,
                 (
                     emp_code, full_name, email, phone, dept_id_map[dept_code], pos_title,
                     emp_type, int_role, status, join_date, base_sal, allowance,
-                    ot_rate, bank_name, bank_acc, notes, now,
+                    ot_rate, bank_name, bank_acc, k3_seed.get(emp_code), notes, now,
                 ),
             )
             emp_id_map[emp_code] = int(cur.lastrowid)
@@ -378,5 +388,7 @@ def seed_database(
                     """,
                     (cid, hash_secret(csec), pname, scopes, now),
                 )
+
+        _apply_env_base_url_overrides(conn)
 
     return {"seeded": True, "theme_key": theme_key, "company_name": preset["company_name"]}

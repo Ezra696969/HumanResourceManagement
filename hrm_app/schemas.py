@@ -30,6 +30,7 @@ class EmployeeCreate(BaseModel):
     bank_name: str = "BCA"
     bank_account: str = ""
     leave_quota: int = Field(default=12, ge=0)
+    k3_expiry_date: Optional[str] = Field(default=None, description="Tanggal kedaluwarsa sertifikat K3 (YYYY-MM-DD), kosongkan bila belum ada")
     notes: str = ""
 
 
@@ -48,6 +49,7 @@ class EmployeeUpdate(BaseModel):
     bank_name: Optional[str] = None
     bank_account: Optional[str] = None
     leave_quota: Optional[int] = Field(default=None, ge=0)
+    k3_expiry_date: Optional[str] = None
     notes: Optional[str] = None
 
 
