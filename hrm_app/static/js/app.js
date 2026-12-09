@@ -95,23 +95,6 @@ function statusBadge(status) {
   return `<span class="badge ${map[s] || "badge-slate"}">${esc(s)}</span>`;
 }
 
-async function switchCompanyTheme(themeKey) {
-  if (!confirm(`Ubah profil perusahaan & muat ulang data demo untuk tema "${themeKey.toUpperCase()}"?\n(Konfigurasi URL partner tetap dipertahankan)`)) {
-    window.location.reload();
-    return;
-  }
-  try {
-    const res = await apiFetch("/api/v1/system/switch-theme", {
-      method: "POST",
-      body: JSON.stringify({ theme_key: themeKey, preserve_partners: true }),
-    });
-    showToast(`Tema berubah: ${res.company_name}`, "success");
-    setTimeout(() => window.location.reload(), 600);
-  } catch (err) {
-    showToast("Gagal mengganti tema: " + err.message, "error");
-  }
-}
-
 function openModal(id) {
   const m = document.getElementById(id);
   if (m) m.classList.remove("hidden");

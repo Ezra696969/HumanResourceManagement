@@ -56,6 +56,8 @@ def test_all_web_pages_render_200(hrm_client: TestClient):
         resp = hrm_client.get(route)
         assert resp.status_code == 200, f"Gagal merender {route}"
         assert "HRM" in resp.text
+        assert "theme-switcher" not in resp.text
+        assert "Tema studi kasus" not in resp.text
 
 
 def test_theme_switching_preserves_custom_partner_url(hrm_client: TestClient):

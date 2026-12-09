@@ -79,14 +79,6 @@
               <div class="text-xs text-slate-500">Masuk sebagai</div>
               <div class="font-semibold">{{ current_user.username }}</div>
             </div>
-            <label class="block px-4 pb-3">
-              <span class="block text-xs text-slate-500 mb-1">Tema studi kasus</span>
-              <select id="theme-switcher" onchange="switchCompanyTheme(this.value)" class="hr-select">
-                <option value="software" {% if company.theme_key == 'software' %}selected{% endif %}>Software</option>
-                <option value="manufaktur" {% if company.theme_key == 'manufaktur' %}selected{% endif %}>Manufaktur</option>
-                <option value="telekomunikasi" {% if company.theme_key == 'telekomunikasi' %}selected{% endif %}>Telekomunikasi</option>
-              </select>
-            </label>
             <form method="post" action="/logout" class="border-t border-slate-100">
               <button type="submit" class="hr-popover-item text-rose-700">Keluar</button>
             </form>
