@@ -172,10 +172,10 @@ async function refreshRecruitment() {
       <td class="p-3">${statusBadge(m.hiring_status)} <span class="text-xs text-slate-500">(${m.hired_count}/${m.headcount})</span></td>
       <td class="p-3 text-right space-x-1 whitespace-nowrap">
         <button onclick="checkRemainingBudget('${esc(m.cost_center || 'CC-300')}', '${esc(m.period || '2026-11')}')" class="px-2.5 py-1.5 text-xs border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg font-semibold">
-          💰 Sisa Anggaran
+          Sisa Anggaran
         </button>
         <button onclick="checkBudget(${m.id})" class="px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold">
-          💳 Reservasi Budget
+          Reservasi Budget
         </button>
       </td>
     </tr>

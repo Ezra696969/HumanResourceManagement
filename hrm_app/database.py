@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS employees (
     position_title TEXT NOT NULL,
     employment_type TEXT NOT NULL DEFAULT 'TETAP',
     integration_role TEXT NOT NULL DEFAULT 'INTERNAL',
+    labor_category TEXT NOT NULL DEFAULT 'INDIRECT_LABOR',
     status TEXT NOT NULL DEFAULT 'AKTIF',
     join_date TEXT NOT NULL,
     base_salary INTEGER NOT NULL CHECK (base_salary >= 0),
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS attendance_logs (
     employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     work_date TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'HADIR',
+    shift_code TEXT NOT NULL DEFAULT 'SHIFT_1',
     regular_hours REAL NOT NULL DEFAULT 8.0,
     overtime_hours REAL NOT NULL DEFAULT 0.0,
     source TEXT NOT NULL DEFAULT 'INTERNAL',
@@ -135,6 +137,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     employee_id INTEGER NOT NULL REFERENCES employees(id),
     base_salary INTEGER NOT NULL DEFAULT 0,
     fixed_allowance INTEGER NOT NULL DEFAULT 0,
+    shift_allowance INTEGER NOT NULL DEFAULT 0,
     overtime_hours REAL NOT NULL DEFAULT 0.0,
     overtime_pay INTEGER NOT NULL DEFAULT 0,
     crm_commission INTEGER NOT NULL DEFAULT 0,
@@ -147,6 +150,45 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     net_salary INTEGER NOT NULL DEFAULT 0,
     note TEXT DEFAULT '',
     UNIQUE(payroll_run_id, employee_id)
+);
+
+CREATE TABLE IF NOT EXISTS bonus_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_code TEXT NOT NULL UNIQUE,
+    period TEXT NOT NULL UNIQUE,
+    total_employees INTEGER NOT NULL DEFAULT 0,
+    total_kpi_bonus INTEGER NOT NULL DEFAULT 0,
+    total_target_bonus INTEGER NOT NULL DEFAULT 0,
+    total_attendance_bonus INTEGER NOT NULL DEFAULT 0,
+    total_bonus INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'DRAFT',
+    finance_check_status TEXT NOT NULL DEFAULT 'BELUM_CEK',
+    finance_remaining_total INTEGER NOT NULL DEFAULT 0,
+    finance_check_detail_json TEXT NOT NULL DEFAULT '{}',
+    finance_note TEXT DEFAULT '',
+    verified_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bonus_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bonus_run_id INTEGER NOT NULL REFERENCES bonus_runs(id) ON DELETE CASCADE,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    kpi_score INTEGER NOT NULL DEFAULT 80,
+    kpi_grade TEXT NOT NULL DEFAULT 'B',
+    kpi_rate_pct REAL NOT NULL DEFAULT 10.0,
+    kpi_bonus INTEGER NOT NULL DEFAULT 0,
+    crm_deals_count INTEGER NOT NULL DEFAULT 0,
+    crm_commission_ref INTEGER NOT NULL DEFAULT 0,
+    scm_overtime_hours REAL NOT NULL DEFAULT 0.0,
+    target_bonus INTEGER NOT NULL DEFAULT 0,
+    alpha_days INTEGER NOT NULL DEFAULT 0,
+    present_days INTEGER NOT NULL DEFAULT 0,
+    attendance_bonus INTEGER NOT NULL DEFAULT 0,
+    total_bonus INTEGER NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '',
+    UNIQUE(bonus_run_id, employee_id)
 );
 
 CREATE TABLE IF NOT EXISTS integration_partners (
@@ -242,6 +284,28 @@ def init_schema(db_path: Path | None = None) -> None:
         emp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(employees)").fetchall()}
         if "k3_expiry_date" not in emp_cols:
             conn.execute("ALTER TABLE employees ADD COLUMN k3_expiry_date TEXT")
+        if "labor_category" not in emp_cols:
+            conn.execute("ALTER TABLE employees ADD COLUMN labor_category TEXT NOT NULL DEFAULT 'INDIRECT_LABOR'")
+            conn.execute(
+                "UPDATE employees SET labor_category = 'COMMERCIAL_SALES' WHERE integration_role = 'CRM_SALES'"
+            )
+            conn.execute(
+                """
+                UPDATE employees
+                SET labor_category = 'DIRECT_LABOR'
+                WHERE (LOWER(position_title) LIKE '%operator%' OR LOWER(position_title) LIKE '%buruh%' OR LOWER(position_title) LIKE '%helper%')
+                  AND LOWER(position_title) NOT LIKE '%supervisor%'
+                  AND LOWER(position_title) NOT LIKE '%manager%'
+                  AND LOWER(position_title) NOT LIKE '%kepala%'
+                  AND LOWER(position_title) NOT LIKE '%lead%'
+                """
+            )
+        att_cols = {r["name"] for r in conn.execute("PRAGMA table_info(attendance_logs)").fetchall()}
+        if "shift_code" not in att_cols:
+            conn.execute("ALTER TABLE attendance_logs ADD COLUMN shift_code TEXT NOT NULL DEFAULT 'SHIFT_1'")
+        pay_cols = {r["name"] for r in conn.execute("PRAGMA table_info(payroll_items)").fetchall()}
+        if "shift_allowance" not in pay_cols:
+            conn.execute("ALTER TABLE payroll_items ADD COLUMN shift_allowance INTEGER NOT NULL DEFAULT 0")
         # Data lama menyimpan secret plaintext. Hash sekali di tempat agar verifikasi baru berlaku.
         from hrm_app.auth import hash_secret  # impor lokal: auth mengimpor database
 
