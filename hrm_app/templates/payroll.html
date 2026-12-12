@@ -53,7 +53,7 @@
 <div class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
   <div class="flex items-center justify-between mb-3">
     <h3 class="font-bold text-slate-900">Rincian Payroll Per Karyawan</h3>
-    <span class="text-xs text-slate-500">Lembur digabung dengan data SCM · Potongan meliputi PPh 21, BPJS, dan Alpha</span>
+    <span class="text-xs text-slate-500">Lembur memakai data SCM bila ada · Potongan meliputi PPh 21, BPJS, dan Alpha</span>
   </div>
   <div class="table-wrap">
     <table class="w-full text-xs text-left">
@@ -62,11 +62,12 @@
           <th class="p-3">Karyawan</th>
           <th class="p-3 text-right">Gaji Pokok</th>
           <th class="p-3 text-right">Tunjangan</th>
-          <th class="p-3 text-right">Lembur (SCM+Int)</th>
+          <th class="p-3 text-right">Lembur</th>
           <th class="p-3 text-right">Bonus</th>
           <th class="p-3 text-right">Potongan</th>
           <th class="p-3 text-right">Gaji Bersih</th>
-          <th class="p-3">Catatan Integrasi</th>
+          <th class="p-3">Catatan</th>
+          <th class="p-3">Pembayaran</th>
           <th class="p-3 text-right">Slip</th>
         </tr>
       </thead>
@@ -96,6 +97,7 @@ function payrollStatusBadge(status, financeNote = "") {
   const s = String(status || "").toUpperCase();
   const note = String(financeNote || "");
   if (s === "PAID") return `<span class="badge badge-green">Sudah Terbayar</span>`;
+  if (s === "PARTIAL_PAID") return `<span class="badge badge-amber">Sebagian Terbayar</span>`;
   if (s === "REJECTED") return `<span class="badge badge-red">Ditolak Keuangan</span>`;
   if (s === "PENDING_APPROVAL") return `<span class="badge badge-amber">Menunggu Approval Keuangan</span>`;
   if (s === "SENT_TO_FINANCE") {
@@ -107,6 +109,13 @@ function payrollStatusBadge(status, financeNote = "") {
   }
   if (s === "FINAL") return `<span class="badge badge-amber">Siap Diajukan ke Keuangan</span>`;
   return `<span class="badge badge-slate">Belum Dihitung</span>`;
+}
+
+function paymentBadge(status, note = "") {
+  const tip = note ? ` title="${esc(note)}"` : "";
+  if (status === "PAID") return `<span class="badge badge-green"${tip}>Dibayar</span>`;
+  if (status === "FAILED") return `<span class="badge badge-red"${tip}>Gagal transfer</span>`;
+  return `<span class="badge badge-slate"${tip}>Belum dibayar</span>`;
 }
 
 async function loadPayroll() {
@@ -125,7 +134,7 @@ async function loadPayroll() {
     document.getElementById("sum-fin-ref").textContent = "";
     document.getElementById("sum-fin-note").innerHTML = "";
     document.getElementById("payroll-items-body").innerHTML = `
-      <tr><td colspan="9" class="p-6 text-center text-slate-400">
+      <tr><td colspan="10" class="p-6 text-center text-slate-400">
         Klik <b>"Hitung Payroll &amp; Tarik Data CRM/SCM"</b> untuk menarik komisi CRM &amp; lembur SCM lalu menghitung gaji periode ${esc(period)}.
       </td></tr>`;
     btnSub.classList.add("hidden");
@@ -145,6 +154,8 @@ async function loadPayroll() {
   if (data.finance_note) {
     if (data.status === "REJECTED") {
       noteEl.innerHTML = `<div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg px-2.5 py-1.5 font-medium">${esc(data.finance_note)}</div>`;
+    } else if (data.status === "PARTIAL_PAID") {
+      noteEl.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-2.5 py-1.5 font-medium">${esc(data.finance_note)}</div>`;
     } else if (data.status === "PAID") {
       noteEl.innerHTML = `<div class="text-emerald-700 font-medium">${esc(data.finance_note)}</div>`;
     } else {
@@ -156,13 +167,15 @@ async function loadPayroll() {
 
   btnSub.textContent = data.status === "REJECTED" ? "Kirim Ulang ke Keuangan" : "Kirim ke Keuangan (Kel. 2)";
   btnSub.classList.toggle("hidden", data.status !== "FINAL" && data.status !== "REJECTED");
-  btnPoll.classList.toggle("hidden", data.status !== "SENT_TO_FINANCE");
+  btnPoll.classList.toggle("hidden", data.status !== "SENT_TO_FINANCE" && data.status !== "PARTIAL_PAID");
 
   document.getElementById("payroll-items-body").innerHTML = data.items.map(it => {
     const totDed = it.tax_pph21 + it.bpjs_deduction + it.absent_deduction;
-    const slipBtn = data.status === "PAID"
+    // Status bayar per karyawan: satu rekening gagal tidak menahan slip karyawan lain.
+    const paySt = String(it.payment_status || "UNPAID").toUpperCase();
+    const slipBtn = paySt === "PAID"
       ? `<button onclick="openPayslip(${it.id})" class="px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-100">Slip</button>`
-      : `<button disabled title="Slip gaji baru aktif setelah PaymentStatus = PAID dari Keuangan" class="px-2.5 py-1 border border-slate-200 rounded text-slate-400 bg-slate-50 cursor-not-allowed">Terkunci</button>`;
+      : `<button disabled title="Slip aktif setelah gaji karyawan ini dibayar Keuangan" class="px-2.5 py-1 border border-slate-200 rounded text-slate-400 bg-slate-50 cursor-not-allowed">Terkunci</button>`;
     return `
       <tr class="hover:bg-slate-50">
         <td class="p-3">
@@ -183,6 +196,7 @@ async function loadPayroll() {
         <td class="p-3 text-right text-rose-700">-${formatRupiah(totDed)}</td>
         <td class="p-3 text-right font-bold text-emerald-700">${formatRupiah(it.net_salary)}</td>
         <td class="p-3 text-slate-600">${esc(it.note || "-")}</td>
+        <td class="p-3">${paymentBadge(paySt, it.payment_note)}</td>
         <td class="p-3 text-right">${slipBtn}</td>
       </tr>
     `;
@@ -253,7 +267,7 @@ async function openPayslip(itemId) {
         <div><span class="text-slate-500">Departemen:</span> ${esc(p.department_name)} (${esc(p.cost_center || '-')})</div>
         <div><span class="text-slate-500">Transfer:</span> ${esc(p.bank_name)} ${esc(p.bank_account)}</div>
         <div><span class="text-slate-500">Kategori:</span> ${laborCategoryBadge(p.labor_category)}</div>
-        <div><span class="text-slate-500">Status Batch:</span> ${payrollStatusBadge(p.batch_status)}</div>
+        <div><span class="text-slate-500">Status Bayar:</span> ${paymentBadge(String(p.payment_status || "UNPAID").toUpperCase(), p.payment_note)}</div>
       </div>
       <div class="space-y-1.5 text-xs">
         <div class="font-bold text-slate-700 uppercase">Penerimaan</div>

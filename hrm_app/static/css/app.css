@@ -470,6 +470,26 @@ html.dark .bon-name { color: #f1f5f9; }
 html.dark .bon-kpi input { background: #13181e; color: #f1f5f9; border-color: var(--ui-border); }
 html.dark .bon-zero { color: #475569; }
 html.dark .bon-lost { background: rgba(225, 29, 72, 0.16); color: #fda4af; }
+.bon-leave { font-size: 0.74rem; font-weight: 600; color: #b45309; background: #fffbeb; border-radius: 4px; padding: 0.12rem 0.45rem; white-space: nowrap; }
+html.dark .bon-leave { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+.bon-alert { margin: 0 0 0.75rem; padding: 0.6rem 0.8rem; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; border-radius: 8px; font-size: 0.86rem; display: grid; gap: 0.25rem; }
+html.dark .bon-alert { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
+.bon-fu-row td { background: #fff7ed; border-top: 0 !important; }
+.bon-fu-row.is-saved td { background: #f8fafc; }
+html.dark .bon-fu-row td { background: rgba(245, 158, 11, 0.08); }
+html.dark .bon-fu-row.is-saved td { background: rgba(148, 163, 184, 0.06); }
+.bon-fu { display: grid; gap: 0.45rem; padding: 0.15rem 0 0.25rem; }
+.bon-fu-label { font-size: 0.82rem; font-weight: 700; color: #c2410c; }
+.bon-fu-row.is-saved .bon-fu-label { color: #475569; }
+html.dark .bon-fu-label { color: #fdba74; }
+html.dark .bon-fu-row.is-saved .bon-fu-label { color: #cbd5e1; }
+.bon-fu-form { display: flex; gap: 0.5rem; }
+.bon-fu-form input { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.88rem; background: #fff; color: inherit; }
+html.dark .bon-fu-form input { background: #0f172a; border-color: #334155; }
+.bon-fu-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.bon-fu-chip { font-size: 0.78rem; border: 1px solid #e2e8f0; background: #fff; color: #334155; border-radius: 999px; padding: 0.15rem 0.6rem; cursor: pointer; }
+.bon-fu-chip:hover { border-color: #93c5fd; color: #1d4ed8; }
+html.dark .bon-fu-chip { background: #0f172a; border-color: #334155; color: #cbd5e1; }
 html.dark .bon-table td.bon-total { color: #6ee7b7; }
 
 /* Ringkasan modul HR */
@@ -870,3 +890,107 @@ html.dark textarea { background-color: #13181e; color: #f1f5f9; border-color: #3
   .no-print, .pg-topbar, .pg-sidebar { display: none !important; }
   .pg-content { margin: 0 !important; }
 }
+
+
+/* ---------- Kalender absensi bulanan (halaman Absensi) ---------- */
+.att-cal-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.1rem 1.2rem; display: grid; gap: 0.9rem; }
+html.dark .att-cal-card { background: #0f172a; border-color: #1e293b; }
+.att-cal-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem; align-items: flex-start; }
+.att-cal-name { font-size: 1.1rem; font-weight: 700; color: #0f172a; }
+html.dark .att-cal-name { color: #f1f5f9; }
+.att-cal-sub { font-size: 0.86rem; color: #64748b; }
+.att-cal-legend { display: flex; flex-wrap: wrap; gap: 0.9rem; font-size: 0.84rem; color: #475569; }
+html.dark .att-cal-legend { color: #cbd5e1; }
+.att-cal-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.att-cal-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.att-cal-legend i.is-present, .att-cal-cell.is-present { background: #dcfce7; }
+.att-cal-legend i.is-leave, .att-cal-cell.is-leave { background: #fef3c7; }
+.att-cal-legend i.is-alpha, .att-cal-cell.is-alpha { background: #fee2e2; }
+.att-cal-legend i.is-empty { background: #fff; border: 1px dashed #cbd5e1; }
+.att-cal-summary { display: flex; flex-wrap: wrap; gap: 1.4rem; font-size: 0.92rem; color: #475569; }
+.att-cal-summary b { font-size: 1.15rem; color: #0f172a; }
+html.dark .att-cal-summary { color: #cbd5e1; }
+html.dark .att-cal-summary b { color: #f1f5f9; }
+.att-cal-wrap { position: relative; }
+.att-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.att-cal-dow { font-size: 0.8rem; font-weight: 700; color: #64748b; text-align: center; padding-bottom: 0.15rem; }
+.att-cal-dow.is-weekend { color: #94a3b8; }
+.att-cal-cell { position: relative; min-height: 64px; border-radius: 8px; border: 1px solid transparent; padding: 0.4rem 0.5rem; text-align: left; display: flex; flex-direction: column; justify-content: space-between; cursor: default; font: inherit; }
+.att-cal-cell.is-blank { background: transparent; }
+.att-cal-cell.is-empty { background: #fff; border: 1px dashed #cbd5e1; }
+.att-cal-cell.is-weekend { background: #f8fafc; }
+.att-cal-cell.is-present { border-color: #86efac; }
+.att-cal-cell.is-leave { border-color: #fcd34d; }
+.att-cal-cell.is-alpha { border-color: #fca5a5; }
+.att-cal-cell.is-pending { background: repeating-linear-gradient(135deg, #fffbeb 0 6px, #fff 6px 12px); border: 1px dashed #fcd34d; }
+.att-cal-cell:not(.is-blank):hover, .att-cal-cell:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.att-cal-day { font-size: 0.95rem; font-weight: 700; color: #1e293b; }
+.att-cal-cell.is-weekend .att-cal-day { color: #94a3b8; }
+.att-cal-ot { align-self: flex-end; font-size: 0.74rem; font-weight: 700; color: #1d4ed8; background: #dbeafe; border-radius: 4px; padding: 0 0.3rem; }
+html.dark .att-cal-cell.is-empty { background: transparent; border-color: #334155; }
+html.dark .att-cal-cell.is-weekend { background: rgba(148, 163, 184, 0.06); }
+html.dark .att-cal-cell.is-present { background: rgba(22, 179, 100, 0.18); border-color: rgba(22, 179, 100, 0.45); }
+html.dark .att-cal-cell.is-leave { background: rgba(245, 166, 35, 0.18); border-color: rgba(245, 166, 35, 0.45); }
+html.dark .att-cal-cell.is-alpha { background: rgba(239, 83, 80, 0.2); border-color: rgba(239, 83, 80, 0.5); }
+html.dark .att-cal-day { color: #e2e8f0; }
+.att-cal-tip { position: absolute; z-index: 20; width: 240px; background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 0.84rem; line-height: 1.45; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); pointer-events: none; display: grid; gap: 0.15rem; }
+.att-cal-tip .text-slate-500 { color: #94a3b8 !important; }
+.att-cal-tip-date { font-weight: 700; color: #fff; }
+.att-cal-tip-status { font-weight: 700; }
+.att-cal-tip-status.is-present { color: #4ade80; background: none; }
+.att-cal-tip-status.is-leave { color: #fbbf24; background: none; }
+.att-cal-tip-status.is-alpha { color: #f87171; background: none; }
+@media (max-width: 640px) {
+  .att-cal-cell { min-height: 46px; padding: 0.3rem; }
+  .att-cal-ot { font-size: 0.66rem; }
+}
+
+/* ---------- Modal onboarding rekrutmen ---------- */
+.hire-warning { margin-bottom: 0.9rem; padding: 0.6rem 0.8rem; border-radius: 8px; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; font-size: 0.88rem; font-weight: 500; }
+.hire-warning.is-error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+html.dark .hire-warning { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
+html.dark .hire-warning.is-error { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+.hire-missing { border-color: #f87171 !important; background: #fff5f5; }
+html.dark .hire-missing { background: rgba(239, 68, 68, 0.08); }
+
+/* Kalender: matriks semua karyawan */
+.att-mx-wrap { overflow-x: auto; }
+.att-mx { border-collapse: separate; border-spacing: 3px; min-width: 100%; }
+.att-mx thead th { font-size: 0.74rem; font-weight: 700; color: #475569; text-align: center; padding: 0 0 0.2rem; min-width: 26px; }
+.att-mx thead th span { display: block; font-size: 0.66rem; font-weight: 600; color: #94a3b8; }
+.att-mx thead th.is-weekend { color: #94a3b8; }
+.att-mx td { padding: 0; }
+.att-mx-name { position: sticky; left: 0; z-index: 2; background: #fff; text-align: left !important; min-width: 170px; padding-right: 0.5rem !important; }
+html.dark .att-mx-name { background: #0f172a; }
+.att-mx-name button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: none; border: 0; padding: 0.15rem 0; cursor: pointer; font: inherit; }
+.att-mx-name b { font-size: 0.88rem; color: #0f172a; white-space: nowrap; }
+.att-mx-name span { font-size: 0.74rem; color: #64748b; }
+.att-mx-name button:hover b { color: #2563eb; text-decoration: underline; }
+html.dark .att-mx-name b { color: #f1f5f9; }
+.att-mx-cell { display: block; width: 100%; min-width: 24px; height: 30px; border-radius: 5px; border: 1px solid transparent; cursor: default; position: relative; padding: 0; }
+.att-mx-cell.is-present { background: #bbf7d0; border-color: #86efac; }
+.att-mx-cell.is-leave { background: #fde68a; border-color: #fcd34d; }
+.att-mx-cell.is-alpha { background: #fca5a5; border-color: #f87171; }
+.att-mx-cell.is-empty { background: #fff; border: 1px dashed #cbd5e1; }
+.att-mx-cell.is-weekend { background: #f1f5f9; }
+.att-mx-cell.is-pending { background: repeating-linear-gradient(135deg, #fffbeb 0 4px, #fff 4px 8px); border: 1px dashed #fcd34d; }
+.att-mx-cell.has-ot::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: #2563eb; }
+.att-mx-cell:hover, .att-mx-cell:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+html.dark .att-mx-cell.is-present { background: rgba(22, 179, 100, 0.45); border-color: rgba(22, 179, 100, 0.6); }
+html.dark .att-mx-cell.is-leave { background: rgba(245, 166, 35, 0.45); border-color: rgba(245, 166, 35, 0.6); }
+html.dark .att-mx-cell.is-alpha { background: rgba(239, 83, 80, 0.5); border-color: rgba(239, 83, 80, 0.65); }
+html.dark .att-mx-cell.is-empty { background: transparent; border-color: #334155; }
+html.dark .att-mx-cell.is-weekend { background: rgba(148, 163, 184, 0.08); }
+.att-mx-sum { white-space: nowrap; font-size: 0.82rem; font-weight: 600; padding-left: 0.5rem !important; color: #475569; text-align: left; }
+.att-mx-sum .t-present { color: #15803d; }
+.att-mx-sum .t-leave { color: #b45309; }
+.att-mx-sum .t-alpha { color: #dc2626; }
+.att-cal-back { display: block; font-size: 0.82rem; font-weight: 600; color: #2563eb; background: none; border: 0; padding: 0 0 0.15rem; cursor: pointer; }
+.att-cal-back:hover { text-decoration: underline; }
+
+.att-cal-card { grid-template-columns: minmax(0, 1fr); }
+.att-cal-wrap { min-width: 0; }
+.att-mx-cell { min-width: 20px; height: 28px; }
+.att-mx thead th { min-width: 20px; }
+.att-mx-name { min-width: 150px; }
+.att-cal-legend i.is-ot { width: 8px; height: 8px; border-radius: 50%; background: #2563eb; }

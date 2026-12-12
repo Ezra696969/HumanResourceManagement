@@ -98,6 +98,10 @@ KPI_SCORES = {
     "EMP-001": 88, "EMP-002": 91, "EMP-003": 84, "EMP-004": 86, "EMP-005": 93, "EMP-006": 78,
     "EMP-007": 90, "EMP-008": 82, "EMP-009": 87, "EMP-010": 68, "EMP-011": 81, "EMP-012": 75,
 }
+# KPI di bawah 70 wajib punya rencana tindak lanjut sebelum bonus diajukan ke Keuangan
+KPI_FOLLOWUP = {
+    "EMP-010": "Coaching mingguan dengan supervisor produksi + pelatihan ulang SOP CNC",
+}
 
 
 def working_days(period: str) -> list[date]:
@@ -199,7 +203,10 @@ def main() -> None:
     for it in items:
         score = KPI_SCORES.get(it.get("employee_code"))
         if score is not None:
-            call("PATCH", f"/api/v1/bonus/{PERIOD}/items/{it['id']}/kpi", json={"kpi_score": score})
+            body = {"kpi_score": score}
+            if it.get("employee_code") in KPI_FOLLOWUP:
+                body["followup_note"] = KPI_FOLLOWUP[it["employee_code"]]
+            call("PATCH", f"/api/v1/bonus/{PERIOD}/items/{it['id']}/kpi", json=body)
     print(f"Batch bonus {PERIOD}: {len(items)} karyawan")
 
     pay = call("POST", "/api/v1/payroll/generate", json={"period": PERIOD, "sync_external": False})

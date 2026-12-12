@@ -27,6 +27,8 @@ class EmployeeCreate(BaseModel):
     bank_account: str = ""
     leave_quota: int = Field(default=12, ge=0)
     k3_expiry_date: Optional[str] = Field(default=None, description="Tanggal kedaluwarsa sertifikat K3 (YYYY-MM-DD), kosongkan bila belum ada")
+    npwp: str = ""
+    bpjs_number: str = ""
     notes: str = ""
 
 
@@ -47,6 +49,9 @@ class EmployeeUpdate(BaseModel):
     bank_account: Optional[str] = None
     leave_quota: Optional[int] = Field(default=None, ge=0)
     k3_expiry_date: Optional[str] = None
+    resign_date: Optional[str] = Field(default=None, description="Tanggal keluar (YYYY-MM-DD); gaji bulan itu dibayar prorata")
+    npwp: Optional[str] = None
+    bpjs_number: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -74,7 +79,9 @@ class LeaveCreate(BaseModel):
     leave_type: Literal["TAHUNAN", "SAKIT", "MELAHIRKAN", "KHUSUS"] = "TAHUNAN"
     start_date: str
     end_date: str
-    days_count: int = Field(..., ge=1)
+    days_count: Optional[int] = Field(
+        default=None, ge=1, description="Diabaikan: dihitung ulang server dari hari kerja Senin–Jumat dalam rentang tanggal."
+    )
     reason: str = Field(..., min_length=3)
 
 
@@ -105,9 +112,14 @@ class ApplicantCreate(BaseModel):
 
 class ApplicantStageUpdate(BaseModel):
     stage: Literal["APPLIED", "SCREENING", "INTERVIEW", "OFFERED", "HIRED", "REJECTED"]
-    hire_bank_name: str = "BCA"
+    hire_bank_name: str = ""
     hire_bank_account: str = ""
     hire_integration_role: Literal["INTERNAL", "CRM_SALES", "SCM_OPS", "FINANCE"] = "INTERNAL"
+    # Data offering & onboarding: wajib lengkap sebelum pelamar bisa diaktifkan sebagai karyawan (HIRED).
+    offered_salary: Optional[int] = Field(default=None, ge=0, description="Gaji pokok aktual hasil offering")
+    start_date: Optional[str] = Field(default=None, description="Tanggal efektif mulai kerja (YYYY-MM-DD)")
+    npwp: Optional[str] = None
+    bpjs_number: Optional[str] = None
 
 
 class PayrollGenerateRequest(BaseModel):
@@ -121,7 +133,12 @@ class BonusGenerateRequest(BaseModel):
 
 
 class BonusKpiUpdateRequest(BaseModel):
-    kpi_score: int = Field(..., ge=0, le=100)
+    kpi_score: int = Field(..., ge=0, le=100, description="0 = belum dinilai")
+    followup_note: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Wajib bila KPI di bawah nilai minimal (70): rencana tindak lanjut, mis. coaching / pelatihan ulang.",
+    )
 
 
 class PaymentCallbackRequest(BaseModel):
@@ -131,6 +148,11 @@ class PaymentCallbackRequest(BaseModel):
     amount_minor: Optional[int] = Field(default=None, ge=0)
     currency: str = "IDR"
     note: str = ""
+    lines: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Opsional: status per karyawan [{employee_code, payment_status, note}]. "
+        "Bila diisi, hanya karyawan yang disebut yang berubah (mis. 1 rekening gagal transfer).",
+    )
 
     def resolved_status(self) -> str:
         val = self.payment_status or self.status

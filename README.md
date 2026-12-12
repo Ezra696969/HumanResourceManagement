@@ -60,15 +60,30 @@ Ganti keduanya pada `.env` sebelum dijalankan di luar lokal. Sesi disimpan denga
 
 1. **Dashboard Eksekutif & Klasifikasi Tenaga Kerja 3-Jalur Manufaktur:** Memantau *headcount* per jalur **Direct Labor**, **Indirect Labor**, dan **Commercial Sales** pada setiap *cost center* (`CC-100`..`CC-500`), ringkasan kehadiran/shift, status rekrutmen, dan status payroll periode aktif.
 2. **Master Karyawan (Input Manual Penuh):** Pengelolaan data karyawan secara manual (kode karyawan, departemen, `integration_role`, `labor_category`, gaji pokok, tunjangan tetap, dan tarif lembur).
-3. **Absensi, Shift Pabrik & Cuti:** Pencatatan kehadiran harian beserta kode shift pabrik (**Shift 1** Rp 0, **Shift 2** Rp 35.000/hari, **Shift 3** Rp 60.000/hari), lembur internal, **Tarik Lembur dari SCM**, serta persetujuan cuti dengan pemotongan kuota otomatis.
-4. **Rekrutmen, Cek Anggaran Keuangan & Auto-Onboarding:** Mengelola *Manpower Request* (internal maupun dari API SCM/CRM), memeriksa **Sisa Anggaran** (`GET /v1/budgets/{cost_center}/remaining`), mengajukan **Reservasi Budget** ke Keuangan (`POST /v1/budget-reservations` dengan `Idempotency-Key` dan guard `422`), hingga konversi otomatis kandidat berstatus `HIRED` menjadi karyawan aktif.
+3. **Absensi, Shift Pabrik & Cuti:** Pencatatan kehadiran harian beserta kode shift pabrik (**Shift 1** Rp 0, **Shift 2** Rp 35.000/hari, **Shift 3** Rp 60.000/hari), lembur internal, **Tarik Lembur dari SCM** (disimpan per tanggal bila SCM mengirim rincian harian), serta persetujuan cuti dengan pemotongan kuota otomatis. Cuti yang disetujui langsung tercatat sebagai `CUTI`/`SAKIT` di tabel absensi; jumlah hari dihitung dari hari kerja Senin–Jumat dan pengajuan yang tanggalnya bertabrakan ditolak (`409`). Tab **Kalender** menampilkan absensi bulanan per karyawan: hijau = masuk, kuning = cuti/sakit/izin, merah = alpha; arahkan kursor ke tanggal untuk keterangannya.
+4. **Rekrutmen, Cek Anggaran Keuangan & Auto-Onboarding:** Mengelola *Manpower Request* (internal maupun dari API SCM/CRM), memeriksa **Sisa Anggaran** (`GET /v1/budgets/{cost_center}/remaining`), mengajukan **Reservasi Budget** ke Keuangan (`POST /v1/budget-reservations` dengan `Idempotency-Key` dan guard `422`), hingga konversi kandidat `HIRED` menjadi karyawan aktif. `HIRED` ditolak bila anggaran belum `APPROVED` Keuangan (`409 BUDGET_NOT_APPROVED`) atau kuota *headcount* sudah penuh (`409 HEADCOUNT_FULL`), dan karyawan tidak diaktifkan sebelum data offering lengkap: gaji aktual, tanggal mulai kerja, bank, nomor rekening, NPWP, dan BPJS (`422 ONBOARDING_DATA_INCOMPLETE`).
 5. **Sistem Bonus 3-Jalur dengan Verifikasi Keuangan (`/bonus`):**
-   - **Opsi 1 — Bonus Kinerja / KPI:** Perhitungan otomatis berdasarkan *grade* dan skor KPI karyawan.
+   - **Opsi 1 — Bonus Kinerja / KPI:** Perhitungan berdasarkan *grade* dan skor KPI. Karyawan yang belum dinilai bernilai `0` (tidak dapat bonus KPI). KPI di bawah **70** wajib diberi catatan tindak lanjut (mis. coaching, pelatihan ulang, SP1) sebelum bonus bisa diajukan ke Keuangan.
    - **Opsi 2 — Bonus Target CRM & SCM:** Sinkronisasi capaian komisi/deal CRM untuk jalur `COMMERCIAL_SALES` dan capaian jam lembur/output SCM untuk jalur `DIRECT_LABOR`.
-   - **Opsi 3 — Bonus Kehadiran (0-Alpha):** Penghargaan disiplin hadir penuh tanpa `ALPHA` dalam periode aktif.
-   - **Verifikasi Keuangan:** Memvalidasi total usulan bonus per *cost center* terhadap sisa anggaran Keuangan sebelum diterapkan ke *payroll*.
-6. **Payroll Engine & Slip Gaji Terproteksi:** Menghitung gaji pokok + tunjangan tetap + tunjangan shift (khusus non-sales) + lembur (Internal & SCM) + bonus − potongan (PPh21/BPJS/Alpha), mengirim `PayrollAccrual` per *cost center* ke Keuangan (`POST /v1/payroll-accruals` dengan `Idempotency-Key` deterministik), menerima callback persetujuan/penolakan & `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`), serta mengunci cetak **Slip Gaji Digital** hingga pembayaran berstatus `PAID` (`422 PAYSLIP_NOT_PAID` sebelum lunas).
+   - **Opsi 3 — Bonus Kehadiran (0-Alpha):** Rp 500.000 bila ada catatan hadir, 0 `ALPHA`, dan tidak sedang cuti/sakit/izin pada periode itu.
+   - **Persetujuan Keuangan:** HRM mengajukan `BudgetReservation` bonus per *cost center* (`POST /v1/budget-reservations`, `reservation_type=BONUS`). Keuangan mengunci dana lalu memutuskan; keputusan yang masih `PENDING_APPROVAL` dikirim belakangan lewat callback `POST /api/v1/external/approvals/{id}` (`kind=BONUS_RESERVATION`). Bonus baru ikut *payroll* setelah semua *cost center* disetujui.
+6. **Payroll Engine & Slip Gaji Terproteksi:** Menghitung gaji pokok + tunjangan tetap + tunjangan shift (khusus non-sales) + lembur + bonus − potongan (PPh21/BPJS/Alpha). Gaji pokok & tunjangan diprorata menurut hari kerja untuk karyawan yang masuk atau keluar di tengah bulan (karyawan nonaktif tetap dibayar sampai `resign_date`). Bila SCM mengirim lembur seorang karyawan, lembur manual (`INTERNAL`) karyawan itu diabaikan agar tidak terhitung ganda. Sistem ini juga mengirim `PayrollAccrual` per *cost center* ke Keuangan (`POST /v1/payroll-accruals` dengan `Idempotency-Key` deterministik), menerima callback persetujuan/penolakan & `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`), serta mencatat status bayar **per karyawan**: callback boleh membawa `lines` [{`employee_code`, `payment_status`}] sehingga satu rekening yang gagal transfer hanya menahan karyawan itu (batch menjadi `PARTIAL_PAID`). **Slip Gaji Digital** terbit per karyawan setelah barisnya `PAID` (`422 PAYSLIP_NOT_PAID` sebelum lunas).
 7. **Integration Hub & Audit Log (`/integration`):** Memperbarui URL `ngrok` mitra melalui dialog **Ubah URL Ngrok**, melihat pratinjau langsung data Keuangan, mengelola `client_id` inbound (disimpan sebagai hash `scrypt` dengan pembatasan *scope*), serta memantau *audit log* Inbound/Outbound lengkap dengan `X-Request-ID`.
+
+---
+
+## Keterbatasan Mockup (disengaja)
+
+Hal-hal berikut sengaja disederhanakan karena sistem ini purwarupa untuk tugas kuliah, bukan sistem produksi:
+
+- **PPh 21 & BPJS sederhana:** PPh 21 = 5% × (bruto − BPJS − PTKP Rp 4,5 jt) dan BPJS = 3% gaji pokok. Belum memakai skema TER (PP 58/2023), status PTKP per karyawan, maupun pemisahan iuran karyawan vs perusahaan.
+- **Upah lembur sederhana:** jam lembur × tarif per jam karyawan, belum memakai pengali 1,5×/2× PP 35/2021 dan batas jam lembur legal.
+- **Absensi diinput manual:** belum ada mesin fingerprint/RFID atau fitur *clock-in/clock-out*, jadi jam masuk-pulang aktual dan keterlambatan dicatat HR secara manual.
+- **Hari libur nasional belum dihitung:** hari kerja = Senin–Jumat (dipakai untuk prorata gaji dan jumlah hari cuti).
+- **Lembur SCM tanpa rincian harian:** bila SCM hanya mengirim total bulanan, total itu disimpan di hari kerja terakhir periode dengan catatan "rekap bulanan".
+- **Bonus target produksi memakai jam lembur:** disepakati tetap, mengikuti data yang tersedia dari SCM/CRM (belum memakai output produksi, OEE, atau *defect rate*).
+- **Satu akun super-admin:** belum ada pemisahan peran (HR Admin, Payroll Officer, Approver, Employee Self-Service). Penilai KPI di sistem adalah operator HRM, bukan atasan langsung.
+- **Token OAuth & sesi di memori:** hilang saat server restart. Untuk demo akhir HRM dijalankan lokal dan diekspos lewat **ngrok**.
 
 ---
 
@@ -83,8 +98,8 @@ Dokumentasi kontrak lengkap tersedia di `docs/KONTRAK_API_HRM.md` dan `docs/Pand
 | CRM, SCM | `GET /api/v1/external/employees?role=&status=&k3_valid=` | Daftar staf aktif + `cost_center` + `labor_category` + `k3_valid` |
 | CRM, SCM | `GET /api/v1/external/employees/{employee_code}` | Profil satu karyawan |
 | CRM, SCM | `POST`, `GET /api/v1/external/manpower-requests` | Pengajuan dan pemantauan status permintaan SDM |
-| Keuangan | `POST /api/v1/external/approvals/{approval_id}` | Callback keputusan approval/penolakan beserta alasan dari Keuangan |
-| Keuangan | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Pembaruan `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`/`REJECTED`, khusus `kel2_keuangan`) |
+| Keuangan | `POST /api/v1/external/approvals/{approval_id}` | Callback keputusan approval/penolakan beserta alasan (`kind`: `PAYROLL_ACCRUAL`, `BUDGET_RESERVATION`, `BONUS_RESERVATION`) |
+| Keuangan | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Pembaruan `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`/`REJECTED`, khusus `kel2_keuangan`), opsional `lines` per karyawan |
 | per mitra | `GET /api/v1/external/logs/summary`, `GET /health` | Ringkasan log integrasi milik pemanggil & cek kesehatan layanan |
 
 > **Catatan Kompatibilitas Kontrak:** Fitur UI sertifikasi K3 sudah dihapus dari tampilan HRM, namun atribut `k3_valid` pada endpoint eksternal tetap dipertahankan demi menjaga kompatibilitas kontrak API dengan SCM/CRM.
@@ -93,7 +108,7 @@ Dokumentasi kontrak lengkap tersedia di `docs/KONTRAK_API_HRM.md` dan `docs/Pand
 
 - **Keuangan:** `GET /v1/budgets/{cost_center}/remaining`, `POST /v1/budget-reservations`, `POST /v1/payroll-accruals`, `GET /v1/payroll-accruals/{run_id}`
 - **CRM:** `GET /v1/sales/komisi`
-- **SCM:** `GET /v1/operasional/lembur`
+- **SCM:** `GET /v1/operasional/lembur` (opsional `rincian`: [{`tanggal`, `jam`}] per karyawan)
 
 ---
 

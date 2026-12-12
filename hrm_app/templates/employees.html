@@ -258,10 +258,13 @@ async function saveEmployee(ev) {
 }
 
 async function deactivateEmp(id, name) {
-  if (!confirm(`Ubah status "${name}" menjadi NONAKTIF?`)) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const resign = prompt(`Tanggal terakhir bekerja untuk "${name}" (YYYY-MM-DD).\nGaji bulan itu tetap dibayar prorata sampai tanggal ini.`, today);
+  if (resign === null) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(resign.trim())) { showToast("Format tanggal harus YYYY-MM-DD", "error"); return; }
   try {
-    await apiFetch(`/api/v1/employees/${id}`, { method: "DELETE" });
-    showToast(`${name} dinonaktifkan`);
+    await apiFetch(`/api/v1/employees/${id}?resign_date=${encodeURIComponent(resign.trim())}`, { method: "DELETE" });
+    showToast(`${name} dinonaktifkan per ${resign.trim()} (gaji bulan itu diprorata)`);
     await loadEmployees();
   } catch (err) {
     showToast(err.message, "error");

@@ -291,24 +291,47 @@ def test_manpower_request_idempotency(hrm_client: TestClient):
     assert conflict.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
 
 
-def test_employee_leave_and_auto_onboarding(hrm_client: TestClient):
-    # Tambah pelamar & HIRED -> otomatis membuat karyawan baru
-    mrs = hrm_client.get("/api/v1/manpower-requests").json()
-    mr_id = mrs[0]["id"]
-    app_resp = hrm_client.post(
+def _add_applicant(client: TestClient, mr_id: int, name: str, email: str) -> int:
+    resp = client.post(
         "/api/v1/applicants",
-        json={
-            "manpower_request_id": mr_id,
-            "full_name": "Bintang Pratama",
-            "email": "bintang.pratama@example.com",
-            "phone": "081299998888",
-            "skills": "Supply Chain, Python",
-        },
+        json={"manpower_request_id": mr_id, "full_name": name, "email": email, "phone": "0812", "skills": "Gudang"},
     )
-    assert app_resp.status_code == 201
-    app_id = app_resp.json()["id"]
+    assert resp.status_code == 201
+    return resp.json()["id"]
 
-    hire = hrm_client.patch(f"/api/v1/applicants/{app_id}/stage", json={"stage": "HIRED"})
+
+ONBOARDING_DATA = {
+    "offered_salary": 6_800_000,
+    "start_date": "2026-11-16",
+    "hire_bank_name": "BRI",
+    "hire_bank_account": "0038123456",
+    "npwp": "09.254.294.3-407.000",
+    "bpjs_number": "0001234567890",
+}
+
+
+def test_employee_leave_and_auto_onboarding(hrm_client: TestClient):
+    mrs = hrm_client.get("/api/v1/manpower-requests").json()
+    mr_id = mrs[0]["id"]  # headcount = 2
+    app_id = _add_applicant(hrm_client, mr_id, "Bintang Pratama", "bintang.pratama@example.com")
+
+    # Guard 1: anggaran Keuangan belum disetujui -> tidak bisa HIRED
+    blocked = hrm_client.patch(f"/api/v1/applicants/{app_id}/stage", json={"stage": "HIRED"})
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "BUDGET_NOT_APPROVED"
+
+    with db_mod.db_session() as conn:
+        conn.execute("UPDATE manpower_requests SET finance_budget_status = 'APPROVED' WHERE id = ?", (mr_id,))
+
+    # Guard 2: data offering belum lengkap -> peringatan, karyawan tidak diaktifkan
+    incomplete = hrm_client.patch(f"/api/v1/applicants/{app_id}/stage", json={"stage": "HIRED"})
+    assert incomplete.status_code == 422
+    body = incomplete.json()
+    assert body["error"]["code"] == "ONBOARDING_DATA_INCOMPLETE"
+    assert "offered_salary" in body["detail"]["missing"]
+    assert "tidak bisa diaktifkan" in body["error"]["message"]
+
+    hire = hrm_client.patch(f"/api/v1/applicants/{app_id}/stage", json={"stage": "HIRED", **ONBOARDING_DATA})
     assert hire.status_code == 200
     new_code = hire.json()["hired_employee_code"]
     assert new_code.startswith("EMP-")
@@ -316,8 +339,22 @@ def test_employee_leave_and_auto_onboarding(hrm_client: TestClient):
     emps = hrm_client.get("/api/v1/employees").json()
     created_emp = next(e for e in emps if e["employee_code"] == new_code)
     assert created_emp["full_name"] == "Bintang Pratama"
+    assert created_emp["base_salary"] == 6_800_000  # gaji aktual offering, bukan estimasi MR
+    assert created_emp["join_date"] == "2026-11-16"
+    assert created_emp["npwp"] and created_emp["bpjs_number"]
 
-    # Ajukan cuti & approve -> kuota berkurang
+    # Pelamar yang sudah HIRED tidak bisa dimundurkan tahapnya
+    assert hrm_client.patch(f"/api/v1/applicants/{app_id}/stage", json={"stage": "REJECTED"}).status_code == 409
+
+    # Guard 3: kuota headcount (2) -> pelamar kedua lolos, ketiga ditolak
+    second = _add_applicant(hrm_client, mr_id, "Citra Lestari", "citra.lestari@example.com")
+    third = _add_applicant(hrm_client, mr_id, "Dodi Firmansyah", "dodi.f@example.com")
+    assert hrm_client.patch(f"/api/v1/applicants/{second}/stage", json={"stage": "HIRED", **ONBOARDING_DATA}).status_code == 200
+    full = hrm_client.patch(f"/api/v1/applicants/{third}/stage", json={"stage": "HIRED", **ONBOARDING_DATA})
+    assert full.status_code == 409
+    assert full.json()["error"]["code"] == "HEADCOUNT_FULL"
+
+    # Cuti: jumlah hari dihitung server (Selasa-Rabu = 2 hari kerja), lalu tercatat di absensi
     lv = hrm_client.post(
         "/api/v1/leaves",
         json={
@@ -325,17 +362,61 @@ def test_employee_leave_and_auto_onboarding(hrm_client: TestClient):
             "leave_type": "TAHUNAN",
             "start_date": "2026-11-24",
             "end_date": "2026-11-25",
-            "days_count": 2,
+            "days_count": 5,
             "reason": "Urusan keluarga",
         },
     )
     assert lv.status_code == 201
+    assert lv.json()["days_count"] == 2
+
+    overlap = hrm_client.post(
+        "/api/v1/leaves",
+        json={"employee_id": created_emp["id"], "leave_type": "SAKIT", "start_date": "2026-11-25",
+              "end_date": "2026-11-26", "reason": "Demam"},
+    )
+    assert overlap.status_code == 409
+
     dec = hrm_client.patch(f"/api/v1/leaves/{lv.json()['id']}", json={"status": "APPROVED", "reviewed_by": "HR"})
     assert dec.status_code == 200
+    assert dec.json()["attendance_days_written"] == 2
 
     emps_after = hrm_client.get("/api/v1/employees").json()
     emp_after = next(e for e in emps_after if e["id"] == created_emp["id"])
     assert emp_after["leave_quota"] == 10
+
+    att = [a for a in hrm_client.get("/api/v1/attendance?period=2026-11").json() if a["employee_id"] == created_emp["id"]]
+    assert {a["work_date"]: a["status"] for a in att} == {"2026-11-24": "CUTI", "2026-11-25": "CUTI"}
+
+
+def test_payroll_prorata_for_mid_month_join_and_resign(hrm_client: TestClient):
+    emps = {e["employee_code"]: e for e in hrm_client.get("/api/v1/employees").json()}
+    # EMP-008 keluar 13 Nov 2026 -> tetap dibayar prorata 10 dari 21 hari kerja
+    res = hrm_client.delete(f"/api/v1/employees/{emps['EMP-008']['id']}?resign_date=2026-11-13")
+    assert res.status_code == 200
+    # Karyawan baru masuk 16 Nov 2026 -> 11 dari 21 hari kerja
+    new_emp = hrm_client.post("/api/v1/employees", json={
+        "full_name": "Eko Prasetyo", "email": "eko.p@example.com", "department_id": emps["EMP-003"]["department_id"],
+        "position_title": "Operator Mesin Press", "join_date": "2026-11-16", "base_salary": 6_300_000,
+        "fixed_allowance": 1_050_000,
+    })
+    assert new_emp.status_code == 201
+    # Karyawan dengan tanggal masuk bulan depan belum ikut payroll November
+    assert hrm_client.post("/api/v1/employees", json={
+        "full_name": "Fajar Nugroho", "email": "fajar.n@example.com", "department_id": emps["EMP-003"]["department_id"],
+        "position_title": "Operator CNC", "join_date": "2026-12-01", "base_salary": 6_300_000,
+    }).status_code == 201
+
+    run = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False}).json()["payroll_run"]
+    items = {i["employee_code"]: i for i in run["items"]}
+    assert "EMP-008" in items
+    assert items["EMP-008"]["base_salary"] == round(8_000_000 * 10 / 21)
+    assert "keluar 2026-11-13" in items["EMP-008"]["note"]
+    new_code = new_emp.json()["employee_code"]
+    assert items[new_code]["base_salary"] == round(6_300_000 * 11 / 21)
+    assert items[new_code]["fixed_allowance"] == round(1_050_000 * 11 / 21)
+    assert "Prorata 11/21" in items[new_code]["note"]
+    assert items["EMP-001"]["base_salary"] == 11_500_000  # karyawan penuh tidak diprorata
+    assert all(i["full_name"] != "Fajar Nugroho" for i in run["items"])
 
 
 def test_end_to_end_live_integration_with_three_mocks(hrm_client: TestClient):
@@ -1017,6 +1098,23 @@ def test_external_approval_callback_payroll_rejected_and_approved(hrm_client: Te
     assert "Disetujui Keuangan" in pr2["finance_note"]
 
 
+def _approve_bonus_via_callback(client: TestClient, period: str) -> dict:
+    """Mensimulasikan Finance Manager (Kel. 2) menyetujui tiap reservasi bonus lewat callback."""
+    tok = client.post(
+        "/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"},
+    ).json()["access_token"]
+    run = client.get(f"/api/v1/bonus/{period}").json()
+    for idx, cc in enumerate(run["finance_check_detail"]["cost_centers"], start=1):
+        resp = client.post(
+            f"/api/v1/external/approvals/{cc.get('approval_id') or idx}",
+            headers={"Authorization": f"Bearer {tok}", "Idempotency-Key": f"approval:{cc['reservation_ref']}:APPROVED"},
+            json={"kind": "BONUS_RESERVATION", "reference": cc["reservation_ref"], "status": "APPROVED",
+                  "decided_by": "Finance Manager"},
+        )
+        assert resp.status_code == 200, resp.text
+    return client.get(f"/api/v1/bonus/{period}").json()
+
+
 def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
     """Menguji Sistem Bonus (Opsi 1-3), verifikasi Keuangan, penerapan ke Payroll, dan guard budget kurang."""
     p_fin, p_crm, p_scm = _free_port(), _free_port(), _free_port()
@@ -1049,6 +1147,11 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
         assert init_get.status_code == 200
         assert init_get.json()["exists"] is False
 
+        # Cuti EMP-005 (19-20 Nov) disetujui -> tidak dapat bonus kehadiran
+        leaves = hrm_client.get("/api/v1/leaves").json()
+        lv5 = next(lv for lv in leaves if lv["employee_code"] == "EMP-005")
+        assert hrm_client.patch(f"/api/v1/leaves/{lv5['id']}", json={"status": "APPROVED"}).status_code == 200
+
         gen = hrm_client.post("/api/v1/bonus/generate", json={"period": "2026-11", "sync_external": True})
         assert gen.status_code == 200
         run = gen.json()["bonus_run"]
@@ -1061,15 +1164,19 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
         emp5 = next(i for i in items if i["employee_code"] == "EMP-005")
         emp7 = next(i for i in items if i["employee_code"] == "EMP-007")
 
-        assert emp1["kpi_grade"] == "B"
-        assert emp1["kpi_rate_pct"] == 10.0
-        assert emp1["kpi_bonus"] == round(emp1["base_salary"] * 0.10)
+        # Belum dinilai atasan = 0 (tidak lagi otomatis 80 / grade B)
+        assert emp1["kpi_score"] == 0
+        assert emp1["kpi_grade"] == "-"
+        assert emp1["kpi_bonus"] == 0
+        assert run["kpi_unscored_count"] == len(items)
         assert emp5["crm_deals_count"] > 0
         assert emp5["target_bonus"] > 0
         assert emp3["scm_overtime_hours"] > 0
         assert emp3["target_bonus"] > 0
         assert emp1["attendance_bonus"] == 500_000
-        assert emp7["attendance_bonus"] == 0
+        assert emp7["attendance_bonus"] == 0  # ada Alpha
+        assert emp5["attendance_bonus"] == 0  # sedang cuti
+        assert emp5["leave_days"] == 2
 
         upd = hrm_client.patch(
             f"/api/v1/bonus/2026-11/items/{emp1['id']}/kpi",
@@ -1084,12 +1191,34 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
         assert upd_emp1["kpi_bonus"] == round(emp1["base_salary"] * 0.20)
         assert upd_emp1["total_bonus"] == upd_emp1["kpi_bonus"] + upd_emp1["target_bonus"] + 500_000
 
-        ver = hrm_client.post("/api/v1/bonus/2026-11/verify-finance")
+        # KPI di bawah minimal wajib diberi tindak lanjut sebelum diajukan ke Keuangan
+        low = hrm_client.patch(f"/api/v1/bonus/2026-11/items/{emp7['id']}/kpi", json={"kpi_score": 60})
+        assert low.json()["kpi_followup_missing"] == [emp7["full_name"]]
+        blocked = hrm_client.post("/api/v1/bonus/2026-11/verify-finance")
+        assert blocked.status_code == 400
+        assert "tindak lanjut" in blocked.json()["error"]["message"]
+        fu = hrm_client.patch(
+            f"/api/v1/bonus/2026-11/items/{emp7['id']}/kpi",
+            json={"kpi_score": 60, "followup_note": "Coaching mingguan dengan supervisor QC selama 1 bulan"},
+        )
+        assert fu.json()["kpi_followup_missing"] == []
+
+        # Pengajuan ke Keuangan: dana dikunci, menunggu persetujuan (bukan sekadar cek saldo)
+        ver = hrm_client.post("/api/v1/bonus/2026-11/request-approval")
         assert ver.status_code == 200
         ver_body = ver.json()
-        assert ver_body["approved"] is True
-        assert ver_body["bonus_run"]["status"] == "VERIFIED_FINANCE"
-        assert ver_body["bonus_run"]["finance_check_status"] == "APPROVED"
+        assert ver_body["approved"] is False
+        assert ver_body["pending"] is True
+        assert ver_body["bonus_run"]["status"] == "PENDING_FINANCE_APPROVAL"
+        assert ver_body["bonus_run"]["finance_check_status"] == "PENDING_APPROVAL"
+
+        # Selama belum disetujui, bonus belum ikut payroll
+        pay_pending = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
+        assert all(i["other_bonus"] == 0 for i in pay_pending.json()["payroll_run"]["items"])
+
+        approved_run = _approve_bonus_via_callback(hrm_client, "2026-11")
+        assert approved_run["status"] == "VERIFIED_FINANCE"
+        assert approved_run["finance_check_status"] == "APPROVED"
 
         pay_gen = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": True})
         assert pay_gen.status_code == 200
@@ -1103,6 +1232,8 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
 
         gen12 = hrm_client.post("/api/v1/bonus/generate", json={"period": "2026-12", "sync_external": False})
         assert gen12.status_code == 200
+        emp1_12 = next(i for i in gen12.json()["bonus_run"]["items"] if i["employee_code"] == "EMP-001")
+        hrm_client.patch(f"/api/v1/bonus/2026-12/items/{emp1_12['id']}/kpi", json={"kpi_score": 95})
         COST_CENTER_BUDGETS["WH-01"]["allocated_minor"] = 100_000
         COST_CENTER_BUDGETS["CC-100"]["allocated_minor"] = 100_000
         ver12 = hrm_client.post("/api/v1/bonus/2026-12/verify-finance")
@@ -1190,7 +1321,8 @@ def test_manufacturing_labor_categories_shifts_and_3track_bonus(hrm_client: Test
         assert b_items["EMP-001"]["target_bonus"] == 0
         assert b_items["EMP-005"]["target_bonus"] > 0
 
-        assert hrm_client.post("/api/v1/bonus/2026-11/verify-finance").json()["approved"] is True
+        assert hrm_client.post("/api/v1/bonus/2026-11/verify-finance").json()["pending"] is True
+        assert _approve_bonus_via_callback(hrm_client, "2026-11")["status"] == "VERIFIED_FINANCE"
         pg2 = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": True})
         assert pg2.status_code == 200
         p2_emp3 = next(i for i in pg2.json()["payroll_run"]["items"] if i["employee_code"] == "EMP-003")
@@ -1202,3 +1334,67 @@ def test_manufacturing_labor_categories_shifts_and_3track_bonus(hrm_client: Test
         s_fin.should_exit = True
         s_crm.should_exit = True
         s_scm.should_exit = True
+
+
+def test_scm_daily_overtime_no_double_count_and_per_employee_payment(hrm_client: TestClient):
+    """Lembur SCM disimpan per tanggal, lembur manual diabaikan bila ada SCM, dan status bayar per karyawan."""
+    emps = {e["employee_code"]: e for e in hrm_client.get("/api/v1/employees").json()}
+    # Lembur manual 3 jam untuk EMP-003 yang juga punya data lembur di SCM (6 jam)
+    assert hrm_client.post("/api/v1/attendance", json={
+        "employee_id": emps["EMP-003"]["id"], "work_date": "2026-11-09", "status": "HADIR",
+        "regular_hours": 8.0, "overtime_hours": 3.0,
+    }).status_code == 201
+
+    p_fin, p_crm, p_scm = _free_port(), _free_port(), _free_port()
+    servers = [_start_uvicorn_bg(fin_app, p_fin), _start_uvicorn_bg(crm_app, p_crm), _start_uvicorn_bg(scm_app, p_scm)]
+    try:
+        partners = {p["partner_key"]: p for p in hrm_client.get("/api/v1/integration/partners").json()}
+        for key, port in (("keuangan", p_fin), ("crm", p_crm), ("scm", p_scm)):
+            p = partners[key]
+            assert hrm_client.put(f"/api/v1/integration/partners/{key}", json={
+                "base_url": f"http://127.0.0.1:{port}", "auth_type": p["auth_type"],
+                "token_endpoint": p["token_endpoint"], "client_id": p["client_id"], "client_secret": "",
+                "api_key_header": p["api_key_header"], "api_key_value": "", "endpoints": p["endpoints"],
+                "field_mapping": p["field_mapping"], "is_active": True,
+            }).status_code == 200
+
+        run = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": True}).json()["payroll_run"]
+        emp3 = next(i for i in run["items"] if i["employee_code"] == "EMP-003")
+        assert emp3["overtime_hours"] == 6.0  # hanya SCM, 3 jam manual tidak ikut
+        assert "diabaikan" in emp3["note"]
+
+        scm_rows = [a for a in hrm_client.get("/api/v1/attendance?period=2026-11").json()
+                    if a["source"] == "SCM_SYNC" and a["employee_code"] == "EMP-003"]
+        assert sorted(a["work_date"] for a in scm_rows) == ["2026-11-04", "2026-11-11", "2026-11-18"]
+
+        assert hrm_client.post("/api/v1/payroll/2026-11/submit-finance").status_code == 200
+        tok = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
+        lines = [{"employee_code": i["employee_code"], "payment_status": "FAILED" if i["employee_code"] == "EMP-006" else "PAID"}
+                 for i in run["items"]]
+        cb = hrm_client.post(
+            "/api/v1/external/payroll/PAY-2026-11/payment-callback",
+            headers={"Authorization": f"Bearer {tok}", "Idempotency-Key": "payment:payroll:PAY-2026-11:partial"},
+            json={"status": "PAID", "note": "1 rekening ditolak bank", "lines": lines},
+        )
+        assert cb.status_code == 200
+        assert cb.json()["status"] == "PARTIAL_PAID"
+        assert cb.json()["payment_summary"]["failed"] == 1
+
+        items = {i["employee_code"]: i for i in hrm_client.get("/api/v1/payroll/2026-11").json()["items"]}
+        assert items["EMP-006"]["payment_status"] == "FAILED"
+        assert items["EMP-001"]["payment_status"] == "PAID"
+        # Slip karyawan yang sudah dibayar tetap terbit; yang gagal transfer ditahan sendiri
+        assert hrm_client.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 200
+        assert hrm_client.get(f"/api/v1/payroll/payslip/{items['EMP-006']['id']}").status_code == 422
+        # Batch PARTIAL_PAID terkunci dari hitung ulang
+        assert hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False}).status_code == 400
+
+        retry = hrm_client.post(
+            "/api/v1/external/payroll/PAY-2026-11/payment-callback",
+            headers={"Authorization": f"Bearer {tok}", "Idempotency-Key": "payment:payroll:PAY-2026-11:retry-emp6"},
+            json={"status": "PAID", "lines": [{"employee_code": "EMP-006", "payment_status": "PAID"}]},
+        )
+        assert retry.json()["status"] == "PAID"
+    finally:
+        for srv in servers:
+            srv.should_exit = True

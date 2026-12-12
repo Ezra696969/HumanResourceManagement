@@ -463,7 +463,7 @@ function renderModuleSummary({ leaves, manpower, applicants, bonus }) {
 
 async function loadDashboard() {
   try {
-    const [data, leaves, manpower, applicants, attendance, bonus] = await Promise.all([
+    const [data, leaves, manpower, applicants, attendanceAll, bonus] = await Promise.all([
       apiFetch("/api/v1/dashboard"),
       apiFetch("/api/v1/leaves"),
       apiFetch("/api/v1/manpower-requests"),
@@ -471,6 +471,8 @@ async function loadDashboard() {
       apiFetch(`/api/v1/attendance?period=${PERIOD}`),
       apiFetch(`/api/v1/bonus/${PERIOD}`).catch(() => null),
     ]);
+    // Baris SCM_SYNC hanya membawa jam lembur, bukan catatan kehadiran.
+    const attendance = attendanceAll.filter(a => a.source !== "SCM_SYNC");
 
     /* Row 1: KPI Strip — angka besar + satuan, tanpa teks kecil */
     const active = Number(data.kpis.active_employees || 0);
@@ -489,7 +491,15 @@ async function loadDashboard() {
       ? `${rate.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%` : "-";
     if (attendance.length) chip("kpi-attendance-chip", rate >= 90 ? "Baik" : "Perlu dipantau", rate >= 90 ? "good" : "warn");
 
-    const otHours = attendance.reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
+    // Sama dengan aturan payroll: per karyawan pakai lembur SCM bila ada, kalau tidak lembur internal.
+    const otByEmp = new Map();
+    attendanceAll.forEach(a => {
+      const r = otByEmp.get(a.employee_id) || { scm: 0, internal: 0 };
+      if (a.source === "SCM_SYNC") r.scm += Number(a.overtime_hours || 0);
+      else r.internal += Number(a.overtime_hours || 0);
+      otByEmp.set(a.employee_id, r);
+    });
+    const otHours = [...otByEmp.values()].reduce((s, r) => s + (r.scm > 0 ? r.scm : r.internal), 0);
     document.getElementById("kpi-overtime").innerHTML = unit(otHours.toLocaleString("id-ID", { maximumFractionDigits: 1 }), "jam");
 
     const pr = data.kpis.latest_payroll;
@@ -499,6 +509,7 @@ async function loadDashboard() {
         FINAL: ["Sudah dihitung", "info"], SENT_TO_FINANCE: ["Menunggu Keuangan", "warn"],
         APPROVED: ["Disetujui Keuangan", "good"], PAID: ["Sudah dibayar", "good"],
         REJECTED: ["Ditolak Keuangan", "bad"], FAILED: ["Gagal bayar", "bad"],
+        PARTIAL_PAID: ["Sebagian dibayar", "warn"],
       };
       const [txt, tone] = PAY_LABEL[pr.status] || [pr.status, "info"];
       chip("kpi-payroll-chip", txt, tone);
@@ -562,6 +573,24 @@ async function loadDashboard() {
       title: `${alpha.length} catatan <b>alpha</b> pada ${esc(PERIOD)}`,
       meta: alpha.slice(0, 3).map(a => `${esc(a.full_name)} (${fmtDay(a.work_date)})`).join(", ") + " · memotong gaji & bonus hadir",
       actions: `<a href="/attendance#kehadiran" class="ui-btn ui-btn-outline ui-btn-sm">Periksa</a>`,
+    });
+    if (bonus && bonus.exists && (bonus.kpi_followup_missing || []).length) todos.push({
+      at: "", group: "lain", kind: "KPI",
+      title: `${bonus.kpi_followup_missing.length} karyawan KPI di bawah ${bonus.kpi_min_score || 70} belum ada <b>tindak lanjut</b>`,
+      meta: bonus.kpi_followup_missing.slice(0, 3).map(esc).join(", "),
+      actions: `<a href="/bonus" class="ui-btn ui-btn-outline ui-btn-sm">Isi tindak lanjut</a>`,
+    });
+    if (bonus && bonus.status === "PENDING_FINANCE_APPROVAL") todos.push({
+      at: "", group: "lain", kind: "Bonus",
+      title: `Bonus <b>${esc(PERIOD)}</b> menunggu persetujuan Keuangan`,
+      meta: `${formatRupiah(bonus.total_bonus)} sudah dikunci di anggaran Keuangan`,
+      actions: `<a href="/bonus" class="ui-btn ui-btn-outline ui-btn-sm">Lihat</a>`,
+    });
+    if (pr && pr.status === "PARTIAL_PAID") todos.push({
+      at: "", group: "lain", kind: "Payroll",
+      title: `Sebagian gaji <b>${esc(PERIOD)}</b> gagal ditransfer`,
+      meta: "Periksa rekening karyawan yang gagal, lalu minta Keuangan transfer ulang",
+      actions: `<a href="/payroll" class="ui-btn ui-btn-outline ui-btn-sm">Periksa</a>`,
     });
     todos.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     todoState.items = todos;

@@ -4,6 +4,10 @@ from typing import Any
 
 from hrm_app.database import db_session
 from hrm_app.services.integration_service import fetch_crm_commissions, fetch_scm_overtime
+from hrm_app.services.workdays import count_working_days, parse_date, period_bounds
+
+# Batch yang sudah dikirim ke Keuangan / dibayar tidak boleh dihitung ulang.
+LOCKED_PAYROLL_STATUSES = ("SENT_TO_FINANCE", "PARTIAL_PAID", "PAID")
 
 SHIFT_ALLOWANCE_RATES = {
     "SHIFT_1": 0,
@@ -43,7 +47,7 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
         existing_run = conn.execute(
             "SELECT * FROM payroll_runs WHERE period = ?", (period,),
         ).fetchone()
-        if existing_run and existing_run["status"] in ("SENT_TO_FINANCE", "PAID"):
+        if existing_run and existing_run["status"] in LOCKED_PAYROLL_STATUSES:
             raise ValueError(
                 f"Payroll periode {period} sudah berstatus {existing_run['status']} dan terkunci."
             )
@@ -60,14 +64,20 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             ).fetchall():
                 bonus_map[int(b_row["employee_id"])] = dict(b_row)
 
+        period_start, period_end = period_bounds(period)
+        month_workdays = count_working_days(period_start, period_end)
+        # Karyawan aktif + karyawan yang keluar di tengah periode ini (dibayar prorata).
+        # Karyawan dengan tanggal masuk setelah periode berakhir belum ikut payroll.
         employees = conn.execute(
             """
             SELECT e.*, d.name AS department_name
             FROM employees e
             JOIN departments d ON d.id = e.department_id
-            WHERE e.status != 'NONAKTIF'
+            WHERE (e.status != 'NONAKTIF' OR (COALESCE(e.resign_date, '') != '' AND e.resign_date >= ?))
+              AND e.join_date <= ?
             ORDER BY e.employee_code
-            """
+            """,
+            (period_start.isoformat(), period_end.isoformat()),
         ).fetchall()
 
         if existing_run:
@@ -91,9 +101,9 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             att = conn.execute(
                 """
                 SELECT
-                    COALESCE(SUM(overtime_hours), 0) AS total_ot,
+                    COALESCE(SUM(CASE WHEN source = 'INTERNAL' THEN overtime_hours ELSE 0 END), 0) AS internal_ot,
                     COALESCE(SUM(CASE WHEN source = 'SCM_SYNC' THEN overtime_hours ELSE 0 END), 0) AS scm_ot,
-                    COALESCE(SUM(CASE WHEN status = 'ALPHA' THEN 1 ELSE 0 END), 0) AS alpha_days,
+                    COALESCE(SUM(CASE WHEN source = 'INTERNAL' AND status = 'ALPHA' THEN 1 ELSE 0 END), 0) AS alpha_days,
                     COALESCE(SUM(CASE WHEN source = 'INTERNAL' AND status IN ('HADIR', 'TERLAMBAT') AND shift_code = 'SHIFT_2' THEN 1 ELSE 0 END), 0) AS shift2_days,
                     COALESCE(SUM(CASE WHEN source = 'INTERNAL' AND status IN ('HADIR', 'TERLAMBAT') AND shift_code = 'SHIFT_3' THEN 1 ELSE 0 END), 0) AS shift3_days
                 FROM attendance_logs
@@ -102,14 +112,27 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
                 (emp["id"], period_like),
             ).fetchone()
 
-            ot_hours = float(att["total_ot"] or 0.0)
+            internal_ot_hours = float(att["internal_ot"] or 0.0)
             scm_ot_hours = float(att["scm_ot"] or 0.0)
+            # Cegah lembur terhitung ganda: bila SCM mengirim data lembur untuk karyawan ini,
+            # data SCM yang dipakai dan catatan lembur manual (INTERNAL) diabaikan.
+            ot_hours = scm_ot_hours if scm_ot_hours > 0 else internal_ot_hours
             alpha_days = int(att["alpha_days"] or 0)
             shift2_days = int(att["shift2_days"] or 0)
             shift3_days = int(att["shift3_days"] or 0)
 
-            base_sal = int(emp["base_salary"])
-            allowance = int(emp["fixed_allowance"])
+            # Prorata: masuk / keluar di tengah bulan dibayar sesuai hari kerja aktif.
+            full_base = int(emp["base_salary"])
+            full_allowance = int(emp["fixed_allowance"])
+            active_start = max(period_start, parse_date(emp["join_date"]))
+            active_end = period_end
+            resign_raw = str(emp["resign_date"] or "").strip()
+            if resign_raw:
+                active_end = min(period_end, parse_date(resign_raw))
+            active_days = count_working_days(active_start, active_end)
+            prorate = 1.0 if active_days >= month_workdays else (active_days / month_workdays if month_workdays else 0.0)
+            base_sal = round(full_base * prorate)
+            allowance = round(full_allowance * prorate)
             labor_cat = str(emp["labor_category"] or "INDIRECT_LABOR")
             shift_allowance = (
                 0
@@ -131,13 +154,22 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             bonus_row = bonus_map.get(int(emp["id"]))
             other_bonus = int(bonus_row["total_bonus"]) if bonus_row else 0
 
-            absent_ded = alpha_days * round(base_sal / 22)
+            absent_ded = alpha_days * round(full_base / 22)
             gross = base_sal + allowance + shift_allowance + ot_pay + crm_comm + other_bonus
             tax, bpjs = _calculate_tax_and_bpjs(base_sal, gross)
             total_ded = tax + bpjs + absent_ded
             net = max(0, gross - total_ded)
 
             notes = []
+            if prorate < 1.0:
+                reason_parts = []
+                if active_start > period_start:
+                    reason_parts.append(f"masuk {active_start.isoformat()}")
+                if resign_raw and active_end < period_end:
+                    reason_parts.append(f"keluar {active_end.isoformat()}")
+                notes.append(f"Prorata {active_days}/{month_workdays} hari kerja ({', '.join(reason_parts)})")
+            if scm_ot_hours > 0 and internal_ot_hours > 0:
+                notes.append(f"Lembur internal {internal_ot_hours:g} jam diabaikan (pakai data SCM)")
             if crm_comm > 0:
                 notes.append(f"Komisi CRM ({crm_deals} deal)")
             if scm_ot_hours > 0:
@@ -160,12 +192,13 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
                     payroll_run_id, employee_id, base_salary, fixed_allowance, shift_allowance,
                     overtime_hours, overtime_pay, crm_commission, crm_deals_count,
                     other_bonus, tax_pph21, bpjs_deduction, absent_deduction,
-                    gross_salary, net_salary, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    gross_salary, net_salary, prorate_factor, payment_status, payment_note, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', '', ?)
                 """,
                 (
                     run_id, emp["id"], base_sal, allowance, shift_allowance, ot_hours, ot_pay,
-                    crm_comm, crm_deals, other_bonus, tax, bpjs, absent_ded, gross, net, ", ".join(notes),
+                    crm_comm, crm_deals, other_bonus, tax, bpjs, absent_ded, gross, net,
+                    round(prorate, 4), ", ".join(notes),
                 ),
             )
 

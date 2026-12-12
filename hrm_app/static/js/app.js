@@ -80,6 +80,8 @@ function statusBadge(status) {
     OFFERED: "badge-purple",
     PENDING: "badge-amber",
     PENDING_APPROVAL: "badge-amber",
+    PENDING_FINANCE_APPROVAL: "badge-amber",
+    PARTIAL_PAID: "badge-amber",
     UNPAID: "badge-amber",
     BELUM_CEK: "badge-amber",
     CUTI: "badge-amber",

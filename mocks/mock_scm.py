@@ -18,9 +18,12 @@ app, auth_dep = create_mock_app(
 )
 
 # EMP-003 & EMP-004 adalah SCM_OPS PT Panata Jaya Mandiri (Operator Stamping/CNC & Kepala Gudang)
+# `rincian` = lembur per tanggal agar HRM bisa mengaudit per hari kerja (bukan ditumpuk di satu tanggal).
 SCM_OVERTIME: list[dict[str, Any]] = [
-    {"periode": "2026-11", "kode_karyawan": "EMP-003", "total_jam_lembur": 6.0, "catatan": "Lembur shift produksi komponen otomotif"},
-    {"periode": "2026-11", "kode_karyawan": "EMP-004", "total_jam_lembur": 4.0, "catatan": "Stock opname & Goods Receipt bahan baku PO/GR"},
+    {"periode": "2026-11", "kode_karyawan": "EMP-003", "total_jam_lembur": 6.0, "catatan": "Lembur shift produksi komponen otomotif",
+     "rincian": [{"tanggal": "2026-11-04", "jam": 2.0}, {"tanggal": "2026-11-11", "jam": 2.0}, {"tanggal": "2026-11-18", "jam": 2.0}]},
+    {"periode": "2026-11", "kode_karyawan": "EMP-004", "total_jam_lembur": 4.0, "catatan": "Stock opname & Goods Receipt bahan baku PO/GR",
+     "rincian": [{"tanggal": "2026-11-13", "jam": 2.0}, {"tanggal": "2026-11-27", "jam": 2.0}]},
 ]
 LAST_SCM_MSG: dict[str, Any] = {"staff": [], "status_msg": "Belum ada panggilan ke HRM"}
 
@@ -38,16 +41,21 @@ def ui_add_overtime(
     kode_karyawan: str = Form("EMP-003"),
     total_jam_lembur: float = Form(2.0),
     catatan: str = Form("Lembur bongkar muat / site"),
+    tanggal: str = Form(""),
 ):
     root = get_root_prefix(request)
     code = kode_karyawan.strip().upper()
+    tgl = (tanggal or "").strip()[:10] or f"{periode}-25"
+    entry = {"tanggal": tgl, "jam": total_jam_lembur}
     for row in SCM_OVERTIME:
         if row["periode"] == periode and row["kode_karyawan"] == code:
             row["total_jam_lembur"] += total_jam_lembur
             row["catatan"] = catatan
+            row.setdefault("rincian", []).append(entry)
             return RedirectResponse(f"{root}/", status_code=303)
     SCM_OVERTIME.append(
-        {"periode": periode, "kode_karyawan": code, "total_jam_lembur": total_jam_lembur, "catatan": catatan}
+        {"periode": periode, "kode_karyawan": code, "total_jam_lembur": total_jam_lembur, "catatan": catatan,
+         "rincian": [entry]}
     )
     return RedirectResponse(f"{root}/", status_code=303)
 
@@ -91,11 +99,17 @@ def ui_request_manpower(
     return RedirectResponse(f"{root}/", status_code=303)
 
 
+def _rincian_text(row: dict[str, Any]) -> str:
+    parts = [f"{d['tanggal'][-2:]}: {d['jam']:g}j" for d in row.get("rincian", [])]
+    return ", ".join(parts) or "-"
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     root = get_root_prefix(request)
     rows = "".join(
-        f"<tr><td>{html.escape(r['periode'])}</td><td><b>{html.escape(r['kode_karyawan'])}</b></td><td>{r['total_jam_lembur']} jam</td><td>{html.escape(r['catatan'])}</td></tr>"
+        f"<tr><td>{html.escape(r['periode'])}</td><td><b>{html.escape(r['kode_karyawan'])}</b></td><td>{r['total_jam_lembur']} jam</td>"
+        f"<td>{html.escape(_rincian_text(r))}</td><td>{html.escape(r['catatan'])}</td></tr>"
         for r in SCM_OVERTIME
     )
     staff_items = "".join(
@@ -106,13 +120,14 @@ def home(request: Request):
     <div class="box">
       <h3>1. Rekap Jam Lembur Operasional SCM (Akan Ditarik HRM)</h3>
       <table>
-        <tr><th>Periode</th><th>Kode Karyawan</th><th>Jam Lembur</th><th>Catatan</th></tr>
+        <tr><th>Periode</th><th>Kode Karyawan</th><th>Jam Lembur</th><th>Rincian (tgl: jam)</th><th>Catatan</th></tr>
         {rows}
       </table>
       <form method="post" action="{root}/ui/tambah-lembur" style="margin-top:12px;">
         <b>Tambah Lembur:</b>
         Periode <input name="periode" value="2026-11" size="8">
         Kode <input name="kode_karyawan" value="EMP-003" size="9">
+        Tanggal <input name="tanggal" type="date" value="2026-11-25">
         Jam <input name="total_jam_lembur" type="number" step="0.5" value="3" style="width:60px;">
         Catatan <input name="catatan" value="Lembur operasional tambahan" size="25">
         <button type="submit">Simpan Lembur</button>

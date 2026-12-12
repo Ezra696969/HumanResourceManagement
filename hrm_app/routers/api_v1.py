@@ -30,6 +30,7 @@ from hrm_app.schemas import (
 )
 from hrm_app.seed_data import infer_labor_category, seed_database
 from hrm_app.services.bonus_service import (
+    apply_bonus_approval_decision,
     generate_bonus_run,
     get_bonus_run,
     list_bonus_runs,
@@ -46,6 +47,9 @@ from hrm_app.services.integration_service import (
     request_recruitment_budget_from_finance,
     submit_payroll_to_finance,
 )
+from hrm_app.services.payment_status import apply_item_payment_status
+from hrm_app.services.leave_service import write_leave_to_attendance
+from hrm_app.services.workdays import count_working_days, parse_date
 from hrm_app.services.payroll_service import (
     generate_payroll,
     get_payroll_run,
@@ -392,6 +396,8 @@ def external_payment_callback(
         "currency": payload.currency,
         "note": payload.note,
     }
+    if payload.lines:
+        canon["lines"] = payload.lines
     payload_hash = hashlib.sha256(json.dumps(canon, sort_keys=True).encode("utf-8")).hexdigest()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     path_str = str(request.url.path)
@@ -432,9 +438,13 @@ def external_payment_callback(
             )
             raise HTTPException(status_code=404, detail=f"Batch {batch_code} tidak ditemukan")
 
-        # Kontrak H4: FAILED tidak mengembalikan status SENT_TO_FINANCE/POSTED ke FINAL
-        new_status = "PAID" if effective_status == "PAID" else run["status"]
+        # Status bayar dicatat per karyawan. Kontrak H4: FAILED tidak mengembalikan batch ke FINAL;
+        # batch jadi PAID hanya bila semua baris PAID, PARTIAL_PAID bila sebagian.
+        pay_res = apply_item_payment_status(conn, int(run["id"]), effective_status, payload.lines, payload.note)
+        new_status = pay_res["derived_batch_status"] or run["status"]
         note_text = payload.note or f"Callback Keuangan: PaymentStatus={effective_status}"
+        if pay_res["failed"]:
+            note_text += f" · {pay_res['failed']} karyawan gagal transfer"
         conn.execute(
             """
             UPDATE payroll_runs
@@ -451,9 +461,11 @@ def external_payment_callback(
             "status": new_status,
             "payment_status": effective_status,
             "finance_ref": updated_ref,
+            "payment_summary": {k: pay_res[k] for k in ("paid", "failed", "unpaid", "total")},
+            "unknown_employees": pay_res["unknown_employees"],
             "message": (
                 "Status pembayaran payroll diperbarui."
-                if effective_status == "PAID"
+                if new_status in ("PAID", "PARTIAL_PAID")
                 else f"Callback PaymentStatus={effective_status} dicatat; status batch tetap {new_status}."
             ),
         }
@@ -539,7 +551,18 @@ def external_approval_callback(
         new_status = decision
         note_text = ""
 
-        if kind in ("PAYROLL_ACCRUAL", ""):
+        if kind == "BONUS_RESERVATION" or ref.upper().startswith("BON-"):
+            bonus_res = apply_bonus_approval_decision(conn, ref, decision, decider, reason_txt, approval_id)
+            if not bonus_res:
+                record_integration_log(
+                    "INBOUND", partner["client_id"], "POST", path_str, 404, 1,
+                    f"approval_id={approval_id}, kind={kind}, reference={ref}", "Batch bonus tidak ditemukan", False,
+                )
+                raise HTTPException(status_code=404, detail=f"Reservasi bonus {ref} tidak ditemukan")
+            new_status = bonus_res["status"]
+            note_text = bonus_res["note"]
+
+        elif kind in ("PAYROLL_ACCRUAL", ""):
             run = conn.execute("SELECT * FROM payroll_runs WHERE batch_code = ?", (ref,)).fetchone()
             if run:
                 if decision == "REJECTED":
@@ -818,14 +841,16 @@ def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
                 INSERT INTO employees (
                     employee_code, full_name, email, phone, department_id, position_title,
                     employment_type, integration_role, labor_category, status, join_date, base_salary,
-                    fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, k3_expiry_date, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, k3_expiry_date,
+                    npwp, bpjs_number, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     emp_code, payload.full_name, payload.email, payload.phone, payload.department_id,
                     payload.position_title, payload.employment_type, payload.integration_role, labor_cat, payload.status,
                     payload.join_date, payload.base_salary, payload.fixed_allowance, payload.overtime_rate,
-                    payload.bank_name, payload.bank_account, payload.leave_quota, payload.k3_expiry_date, payload.notes, now,
+                    payload.bank_name, payload.bank_account, payload.leave_quota, payload.k3_expiry_date,
+                    payload.npwp, payload.bpjs_number, payload.notes, now,
                 ),
             )
             new_id = int(cur.lastrowid)
@@ -847,6 +872,16 @@ def update_employee(emp_id: int, payload: EmployeeUpdate) -> dict[str, Any]:
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field yang diperbarui.")
+    if updates.get("resign_date"):
+        try:
+            updates["resign_date"] = parse_date(updates["resign_date"]).isoformat()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format tanggal keluar harus YYYY-MM-DD.")
+    if updates.get("status") == "NONAKTIF" and not updates.get("resign_date"):
+        # Tanpa tanggal keluar, karyawan dianggap keluar hari ini (gaji bulan berjalan dibayar prorata).
+        updates["resign_date"] = date.today().isoformat()
+    elif updates.get("status") in ("AKTIF", "CUTI"):
+        updates.setdefault("resign_date", "")
     set_clause = ", ".join(f"{k} = ?" for k in updates.keys())
     params = list(updates.values()) + [emp_id]
     with db_session() as conn:
@@ -868,13 +903,19 @@ def update_employee(emp_id: int, payload: EmployeeUpdate) -> dict[str, Any]:
 
 
 @router.delete("/api/v1/employees/{emp_id}", tags=["Internal HRM - Karyawan"])
-def deactivate_or_delete_employee(emp_id: int) -> dict[str, Any]:
-    """Menonaktifkan karyawan agar riwayat payroll tetap terjaga secara referensial."""
+def deactivate_or_delete_employee(emp_id: int, resign_date: Optional[str] = None) -> dict[str, Any]:
+    """Menonaktifkan karyawan (riwayat payroll tetap). Gaji bulan keluar tetap dibayar prorata s/d resign_date."""
+    try:
+        r_date = parse_date(resign_date).isoformat() if resign_date else date.today().isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Format tanggal keluar harus YYYY-MM-DD.")
     with db_session() as conn:
-        cur = conn.execute("UPDATE employees SET status = 'NONAKTIF' WHERE id = ?", (emp_id,))
+        cur = conn.execute(
+            "UPDATE employees SET status = 'NONAKTIF', resign_date = ? WHERE id = ?", (r_date, emp_id),
+        )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
-    return {"message": "Status karyawan diubah menjadi NONAKTIF", "id": emp_id}
+    return {"message": "Status karyawan diubah menjadi NONAKTIF", "id": emp_id, "resign_date": r_date}
 
 
 # ==============================================================================
@@ -956,18 +997,43 @@ def list_leaves() -> list[dict[str, Any]]:
 @router.post("/api/v1/leaves", status_code=201, tags=["Internal HRM - Absensi & Cuti"])
 def create_leave_request(payload: LeaveCreate) -> dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        start_d, end_d = parse_date(payload.start_date), parse_date(payload.end_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Format tanggal cuti harus YYYY-MM-DD.")
+    if end_d < start_d:
+        raise HTTPException(status_code=400, detail="Tanggal selesai cuti tidak boleh sebelum tanggal mulai.")
+    days_count = count_working_days(start_d, end_d)
+    if days_count == 0:
+        raise HTTPException(status_code=400, detail="Rentang cuti tidak mengandung hari kerja (Senin–Jumat).")
     with db_session() as conn:
         emp = conn.execute("SELECT leave_quota FROM employees WHERE id = ?", (payload.employee_id,)).fetchone()
         if not emp:
             raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
-        if payload.leave_type == "TAHUNAN" and payload.days_count > emp["leave_quota"]:
-            raise HTTPException(status_code=400, detail=f"Sisa kuota cuti ({emp['leave_quota']} hari) tidak mencukupi.")
+        overlap = conn.execute(
+            """
+            SELECT id, start_date, end_date, status FROM leave_requests
+            WHERE employee_id = ? AND status IN ('PENDING', 'APPROVED') AND start_date <= ? AND end_date >= ?
+            ORDER BY id LIMIT 1
+            """,
+            (payload.employee_id, end_d.isoformat(), start_d.isoformat()),
+        ).fetchone()
+        if overlap:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Tanggal bertabrakan dengan pengajuan cuti #{overlap['id']} "
+                    f"({overlap['start_date']} s/d {overlap['end_date']}, {overlap['status']})."
+                ),
+            )
+        if payload.leave_type == "TAHUNAN" and days_count > emp["leave_quota"]:
+            raise HTTPException(status_code=400, detail=f"Sisa kuota cuti ({emp['leave_quota']} hari) tidak mencukupi untuk {days_count} hari kerja.")
         cur = conn.execute(
             """
             INSERT INTO leave_requests (employee_id, leave_type, start_date, end_date, days_count, reason, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
             """,
-            (payload.employee_id, payload.leave_type, payload.start_date, payload.end_date, payload.days_count, payload.reason, now),
+            (payload.employee_id, payload.leave_type, start_d.isoformat(), end_d.isoformat(), days_count, payload.reason, now),
         )
         row = conn.execute("SELECT * FROM leave_requests WHERE id = ?", (cur.lastrowid,)).fetchone()
     return dict(row)
@@ -991,8 +1057,14 @@ def decide_leave_request(leave_id: int, payload: LeaveDecision) -> dict[str, Any
             "UPDATE leave_requests SET status = ?, reviewed_by = ? WHERE id = ?",
             (payload.status, payload.reviewed_by, leave_id),
         )
+        days_written = 0
+        if payload.status == "APPROVED":
+            # Cuti disetujui langsung tercatat di absensi (CUTI / SAKIT) per hari kerja.
+            days_written = write_leave_to_attendance(conn, leave)
         updated = conn.execute("SELECT * FROM leave_requests WHERE id = ?", (leave_id,)).fetchone()
-    return dict(updated)
+    result = dict(updated)
+    result["attendance_days_written"] = days_written
+    return result
 
 
 # ==============================================================================
@@ -1090,7 +1162,9 @@ def list_applicants() -> list[dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT a.*, mr.request_code, mr.position_title, mr.department_id, mr.estimated_salary,
-                   mr.requester_system, d.name AS department_name
+                   mr.requester_system, mr.finance_budget_status, mr.headcount,
+                   (SELECT COUNT(*) FROM applicants x WHERE x.manpower_request_id = mr.id AND x.stage = 'HIRED') AS hired_count,
+                   d.name AS department_name
             FROM applicants a
             JOIN manpower_requests mr ON mr.id = a.manpower_request_id
             JOIN departments d ON d.id = mr.department_id
@@ -1118,15 +1192,25 @@ def create_applicant(payload: ApplicantCreate) -> dict[str, Any]:
     return dict(row)
 
 
+ONBOARDING_FIELD_LABELS = {
+    "offered_salary": "gaji aktual hasil offering",
+    "start_date": "tanggal mulai kerja",
+    "bank_name": "nama bank",
+    "bank_account": "nomor rekening",
+    "npwp": "NPWP",
+    "bpjs_number": "nomor BPJS",
+}
+
+
 @router.patch("/api/v1/applicants/{app_id}/stage", tags=["Internal HRM - Rekrutmen"])
 def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[str, Any]:
-    """Memperbarui tahap pelamar; jika HIRED otomatis onboarding menjadi karyawan baru."""
+    """Memperbarui tahap pelamar; HIRED = onboarding jadi karyawan, dengan guard anggaran, kuota, dan data offering."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    today = datetime.now().strftime("%Y-%m-%d")
     with db_session() as conn:
         app_row = conn.execute(
             """
-            SELECT a.*, mr.department_id, mr.position_title, mr.estimated_salary, mr.headcount, mr.requester_system
+            SELECT a.*, mr.department_id, mr.position_title, mr.estimated_salary, mr.headcount, mr.requester_system,
+                   mr.request_code, mr.finance_budget_status
             FROM applicants a
             JOIN manpower_requests mr ON mr.id = a.manpower_request_id
             WHERE a.id = ?
@@ -1135,9 +1219,78 @@ def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[s
         ).fetchone()
         if not app_row:
             raise HTTPException(status_code=404, detail="Pelamar tidak ditemukan")
+        if app_row["stage"] == "HIRED" and payload.stage != "HIRED":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "ALREADY_HIRED", "message": "Pelamar sudah jadi karyawan; tahapnya tidak bisa diubah lagi."},
+            )
+
+        # Data offering disimpan di pelamar setiap kali dikirim (boleh dicicil di tahap OFFERED).
+        offer = {
+            "offered_salary": payload.offered_salary if payload.offered_salary is not None else app_row["offered_salary"],
+            "start_date": (payload.start_date if payload.start_date is not None else app_row["start_date"]) or "",
+            "bank_name": (payload.hire_bank_name or app_row["bank_name"] or "").strip(),
+            "bank_account": (payload.hire_bank_account or app_row["bank_account"] or "").strip(),
+            "npwp": (payload.npwp if payload.npwp is not None else app_row["npwp"] or "").strip(),
+            "bpjs_number": (payload.bpjs_number if payload.bpjs_number is not None else app_row["bpjs_number"] or "").strip(),
+        }
+        offer["start_date"] = str(offer["start_date"]).strip()
+        conn.execute(
+            """
+            UPDATE applicants SET offered_salary = ?, start_date = ?, bank_name = ?, bank_account = ?, npwp = ?, bpjs_number = ?
+            WHERE id = ?
+            """,
+            (int(offer["offered_salary"] or 0), offer["start_date"], offer["bank_name"], offer["bank_account"],
+             offer["npwp"], offer["bpjs_number"], app_id),
+        )
 
         hired_code = app_row["hired_employee_code"]
         if payload.stage == "HIRED" and app_row["stage"] != "HIRED":
+            budget_status = str(app_row["finance_budget_status"] or "BELUM_CEK")
+            if budget_status != "APPROVED":
+                conn.commit()  # data offering tetap tersimpan walau aktivasi ditolak
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "BUDGET_NOT_APPROVED",
+                        "message": (
+                            f"Belum bisa merekrut: anggaran {app_row['request_code']} belum disetujui Keuangan "
+                            f"(status: {budget_status}). Ajukan reservasi anggaran dulu."
+                        ),
+                    },
+                )
+            hired_now = conn.execute(
+                "SELECT COUNT(*) FROM applicants WHERE manpower_request_id = ? AND stage = 'HIRED'",
+                (app_row["manpower_request_id"],),
+            ).fetchone()[0]
+            if hired_now >= int(app_row["headcount"]):
+                conn.commit()
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "HEADCOUNT_FULL",
+                        "message": f"Kuota {app_row['request_code']} sudah penuh ({hired_now}/{app_row['headcount']} orang).",
+                    },
+                )
+            missing = [k for k, v in offer.items() if not v]
+            start_d = None
+            if offer["start_date"]:
+                try:
+                    start_d = parse_date(offer["start_date"])
+                except ValueError:
+                    missing.append("start_date")
+            if missing:
+                conn.commit()
+                labels = [ONBOARDING_FIELD_LABELS[k] for k in dict.fromkeys(missing)]
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "ONBOARDING_DATA_INCOMPLETE",
+                        "message": "Karyawan tidak bisa diaktifkan. Lengkapi dulu: " + ", ".join(labels) + ".",
+                        "missing": list(dict.fromkeys(missing)),
+                    },
+                )
+
             emp_code = _next_code(conn, "employees", "employee_code", "EMP-", 3)
             role = payload.hire_integration_role
             if role == "INTERNAL":
@@ -1152,25 +1305,23 @@ def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[s
                     INSERT INTO employees (
                         employee_code, full_name, email, phone, department_id, position_title,
                         employment_type, integration_role, labor_category, status, join_date, base_salary,
-                        fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, notes, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'KONTRAK', ?, ?, 'AKTIF', ?, ?, 1000000, 55000, ?, ?, 12, ?, ?)
+                        fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, npwp, bpjs_number,
+                        notes, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'KONTRAK', ?, ?, 'AKTIF', ?, ?, 1000000, 55000, ?, ?, 12, ?, ?, ?, ?)
                     """,
                     (
                         emp_code, app_row["full_name"], app_row["email"], app_row["phone"],
-                        app_row["department_id"], app_row["position_title"], role, labor_cat, today,
-                        app_row["estimated_salary"], payload.hire_bank_name, payload.hire_bank_account,
-                        f"Rekrutmen dari {app_row['requester_system']}", now,
+                        app_row["department_id"], app_row["position_title"], role, labor_cat,
+                        start_d.isoformat() if start_d else offer["start_date"], int(offer["offered_salary"]),
+                        offer["bank_name"], offer["bank_account"], offer["npwp"], offer["bpjs_number"],
+                        f"Rekrutmen dari {app_row['requester_system']} ({app_row['request_code']})", now,
                     ),
                 )
             except sqlite3.IntegrityError:
                 raise HTTPException(status_code=409, detail=f"Email '{app_row['email']}' sudah terdaftar sebagai karyawan.")
 
             hired_code = emp_code
-            hired_total = conn.execute(
-                "SELECT COUNT(*) FROM applicants WHERE manpower_request_id = ? AND stage = 'HIRED'",
-                (app_row["manpower_request_id"],),
-            ).fetchone()[0] + 1
-            new_mr_status = "FILLED" if hired_total >= app_row["headcount"] else "INTERVIEW"
+            new_mr_status = "FILLED" if hired_now + 1 >= int(app_row["headcount"]) else "INTERVIEW"
             conn.execute(
                 "UPDATE manpower_requests SET hiring_status = ? WHERE id = ?",
                 (new_mr_status, app_row["manpower_request_id"]),
@@ -1198,12 +1349,16 @@ def get_payslip(item_id: int) -> dict[str, Any]:
     item = get_payslip_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Slip gaji tidak ditemukan")
-    if item["batch_status"] != "PAID":
+    # Slip diterbitkan per karyawan: cukup baris karyawan ini yang PAID, tidak menunggu satu batch.
+    if item.get("payment_status") != "PAID":
         raise HTTPException(
             status_code=422,
             detail={
                 "code": "PAYSLIP_NOT_PAID",
-                "message": f"Slip gaji baru dapat diterbitkan setelah PaymentStatus = PAID dari Keuangan (status batch saat ini: {item['batch_status']}).",
+                "message": (
+                    "Slip gaji baru dapat diterbitkan setelah gaji karyawan ini dibayar Keuangan "
+                    f"(status bayar: {item.get('payment_status') or 'UNPAID'}, status batch: {item['batch_status']})."
+                ),
             },
         )
     return item
@@ -1277,7 +1432,7 @@ def api_generate_bonus(payload: BonusGenerateRequest) -> dict[str, Any]:
 @router.patch("/api/v1/bonus/{period}/items/{item_id}/kpi", tags=["Internal HRM - Bonus & Insentif"])
 def api_update_bonus_kpi(period: str, item_id: int, payload: BonusKpiUpdateRequest) -> dict[str, Any]:
     try:
-        return update_bonus_item_kpi(period, item_id, payload.kpi_score)
+        return update_bonus_item_kpi(period, item_id, payload.kpi_score, payload.followup_note)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
@@ -1285,7 +1440,9 @@ def api_update_bonus_kpi(period: str, item_id: int, payload: BonusKpiUpdateReque
 
 
 @router.post("/api/v1/bonus/{period}/verify-finance", tags=["Internal HRM - Bonus & Insentif"])
+@router.post("/api/v1/bonus/{period}/request-approval", tags=["Internal HRM - Bonus & Insentif"])
 def api_verify_bonus_finance(period: str) -> dict[str, Any]:
+    """Mengajukan persetujuan + reservasi anggaran bonus ke Keuangan (bukan sekadar cek sisa saldo)."""
     try:
         res = verify_bonus_with_finance(period)
     except LookupError as exc:

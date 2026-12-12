@@ -36,7 +36,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
       <div>
         <h3 class="font-bold text-slate-900">Pipeline Kandidat Pelamar & Auto-Onboarding</h3>
-        <p class="text-xs text-slate-500">Memilih tahap <b>HIRED</b> akan otomatis membuat data karyawan aktif baru (EMP-xxx).</p>
+        <p class="text-xs text-slate-500">Tahap <b>HIRED</b> membuat data karyawan baru (EMP-xxx) setelah anggaran disetujui Keuangan dan data offering lengkap.</p>
       </div>
       <button onclick="openModal('app-modal')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-semibold">
         + Tambah Pelamar
@@ -93,6 +93,62 @@
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="closeModal('mr-modal')" class="px-4 py-2 border border-slate-300 rounded-lg">Batal</button>
         <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Onboarding (HIRED) -->
+<div id="hire-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
+    <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
+      <div>
+        <h3 class="font-bold text-lg">Aktifkan sebagai Karyawan</h3>
+        <div class="text-sm text-slate-500" id="hire-who"></div>
+      </div>
+      <button onclick="closeModal('hire-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+    </div>
+    <div id="hire-warning" class="hire-warning">
+      Karyawan tidak bisa diaktifkan sebelum data offering di bawah ini lengkap.
+    </div>
+    <form onsubmit="submitHire(event)" class="space-y-3 text-sm" novalidate>
+      <input type="hidden" id="hire-app-id" />
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Gaji pokok hasil offering (Rp) *</label>
+          <input id="hire-salary" type="number" min="0" step="50000" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          <div class="text-[11px] text-slate-500 mt-1" id="hire-salary-hint"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal mulai kerja *</label>
+          <input id="hire-start" type="date" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Bank *</label>
+          <select id="hire-bank" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+            <option value="">Pilih bank…</option><option>BCA</option><option>BRI</option><option>BNI</option><option>Mandiri</option><option>BSI</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nomor rekening *</label>
+          <input id="hire-account" inputmode="numeric" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">NPWP *</label>
+          <input id="hire-npwp" placeholder="00.000.000.0-000.000" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nomor BPJS *</label>
+          <input id="hire-bpjs" inputmode="numeric" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('hire-modal')" class="px-4 py-2 border border-slate-300 rounded-lg">Batal</button>
+        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold">Aktifkan Karyawan</button>
       </div>
     </form>
   </div>
@@ -181,6 +237,7 @@ async function refreshRecruitment() {
     </tr>
   `).join("");
 
+  recState.apps = new Map(apps.map(a => [a.id, a]));
   document.getElementById("app-body").innerHTML = apps.map(a => `
     <tr>
       <td class="p-3">
@@ -203,9 +260,10 @@ async function refreshRecruitment() {
             <option value="SCREENING">SCREENING</option>
             <option value="INTERVIEW">INTERVIEW</option>
             <option value="OFFERED">OFFERED</option>
-            <option value="HIRED">HIRED (Auto-Onboarding)</option>
+            <option value="HIRED">HIRED (Aktifkan Karyawan)</option>
             <option value="REJECTED">REJECTED</option>
           </select>
+          ${hireBlocker(a) ? `<div class="text-[11px] text-amber-700 mt-1">${esc(hireBlocker(a))}</div>` : ""}
         ` : '<span class="text-xs text-emerald-700 font-semibold">Sudah Aktif di Karyawan</span>'}
       </td>
     </tr>
@@ -276,9 +334,81 @@ async function submitApplicant(ev) {
   }
 }
 
+const recState = { apps: new Map() };
+
+// Alasan kandidat belum bisa di-HIRED (ditampilkan di bawah pilihan tahap).
+function hireBlocker(a) {
+  if (a.finance_budget_status !== "APPROVED") return `Anggaran belum disetujui Keuangan (${a.finance_budget_status || "BELUM_CEK"})`;
+  if (Number(a.hired_count) >= Number(a.headcount)) return `Kuota penuh (${a.hired_count}/${a.headcount})`;
+  return "";
+}
+
+function openHireModal(a) {
+  document.getElementById("hire-app-id").value = a.id;
+  document.getElementById("hire-who").textContent = `${a.full_name} · ${a.position_title} (${a.request_code})`;
+  document.getElementById("hire-salary").value = a.offered_salary || "";
+  document.getElementById("hire-salary-hint").textContent = `Estimasi di permintaan SDM: ${formatRupiah(a.estimated_salary)}`;
+  document.getElementById("hire-start").value = a.start_date || "";
+  document.getElementById("hire-bank").value = a.bank_name || "";
+  document.getElementById("hire-account").value = a.bank_account || "";
+  document.getElementById("hire-npwp").value = a.npwp || "";
+  document.getElementById("hire-bpjs").value = a.bpjs_number || "";
+  const warn = document.getElementById("hire-warning");
+  warn.classList.remove("is-error");
+  warn.textContent = "Karyawan tidak bisa diaktifkan sebelum data offering di bawah ini lengkap.";
+  openModal("hire-modal");
+}
+
+async function submitHire(ev) {
+  ev.preventDefault();
+  const appId = Number(document.getElementById("hire-app-id").value);
+  const val = id => document.getElementById(id).value.trim();
+  const fields = [
+    ["hire-salary", "gaji aktual hasil offering"], ["hire-start", "tanggal mulai kerja"], ["hire-bank", "nama bank"],
+    ["hire-account", "nomor rekening"], ["hire-npwp", "NPWP"], ["hire-bpjs", "nomor BPJS"],
+  ];
+  const missing = fields.filter(([id]) => !val(id) || (id === "hire-salary" && Number(val(id)) <= 0));
+  document.querySelectorAll("#hire-modal input, #hire-modal select").forEach(el => el.classList.remove("hire-missing"));
+  missing.forEach(([id]) => document.getElementById(id).classList.add("hire-missing"));
+  const warn = document.getElementById("hire-warning");
+  const payload = {
+    stage: "HIRED",
+    offered_salary: Number(val("hire-salary")) || 0,
+    start_date: val("hire-start"),
+    hire_bank_name: val("hire-bank"),
+    hire_bank_account: val("hire-account"),
+    npwp: val("hire-npwp"),
+    bpjs_number: val("hire-bpjs"),
+  };
+  if (missing.length) {
+    warn.classList.add("is-error");
+    warn.textContent = "Karyawan tidak bisa diaktifkan. Lengkapi dulu: " + missing.map(([, l]) => l).join(", ") + ".";
+    // simpan isian sementara (tahap tetap OFFERED) supaya tidak hilang
+    await apiFetch(`/api/v1/applicants/${appId}/stage`, { method: "PATCH", body: JSON.stringify({ ...payload, stage: recState.apps.get(appId)?.stage || "OFFERED" }) }).catch(() => {});
+    return;
+  }
+  try {
+    const res = await apiFetch(`/api/v1/applicants/${appId}/stage`, { method: "PATCH", body: JSON.stringify(payload) });
+    closeModal("hire-modal");
+    showToast(`Karyawan baru aktif: ${res.hired_employee_code}`);
+    await refreshRecruitment();
+  } catch (err) {
+    warn.classList.add("is-error");
+    warn.textContent = err.message;
+  }
+}
+
 async function changeStage(appId, stage) {
   if (!stage) return;
-  if (stage === "HIRED" && !confirm("Terima kandidat ini dan otomatis daftarkan ke Master Karyawan?")) {
+  if (stage === "HIRED") {
+    const a = recState.apps.get(appId);
+    const blocker = a ? hireBlocker(a) : "";
+    if (blocker) {
+      showToast(`Belum bisa merekrut ${a.full_name}: ${blocker}.`, "error");
+      await refreshRecruitment();
+      return;
+    }
+    openHireModal(a);
     await refreshRecruitment();
     return;
   }
@@ -287,11 +417,7 @@ async function changeStage(appId, stage) {
       method: "PATCH",
       body: JSON.stringify({ stage }),
     });
-    if (stage === "HIRED") {
-      showToast(`Onboarding sukses! ID Karyawan baru: ${res.hired_employee_code}`);
-    } else {
-      showToast(`Tahap kandidat diperbarui ke ${stage}`);
-    }
+    showToast(`Tahap kandidat diperbarui ke ${stage}`);
     await refreshRecruitment();
   } catch (err) {
     showToast(err.message, "error");

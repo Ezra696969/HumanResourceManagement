@@ -10,6 +10,8 @@ import requests
 from hrm_app.auth import record_integration_log
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
+from hrm_app.services.payment_status import apply_item_payment_status
+from hrm_app.services.workdays import period_bounds, working_days
 
 # Cache token outbound sementara di memori agar tidak selalu meminta token baru
 _OUTBOUND_TOKEN_CACHE: dict[str, dict[str, Any]] = {}
@@ -287,7 +289,13 @@ def fetch_crm_commissions(period: str) -> dict[str, Any]:
 
 
 def fetch_scm_overtime(period: str) -> dict[str, Any]:
-    """Menarik rekap lembur operasional dari SCM (Kelompok 8) dan menyimpannya ke attendance_logs."""
+    """Menarik lembur operasional dari SCM (Kelompok 8) dan menyimpannya per tanggal di attendance_logs.
+
+    Bila SCM mengirim rincian harian (`rincian`: [{tanggal, jam}] atau field `tanggal` per item),
+    tiap hari disimpan di tanggalnya sendiri sehingga bisa diaudit hari kerja vs hari libur.
+    Bila SCM hanya mengirim total bulanan, total itu disimpan di hari kerja terakhir periode
+    dengan catatan "rekap bulanan" (keterbatasan data dari SCM, bukan dari HRM).
+    """
     partner = _get_partner("scm")
     fmap = partner["field_mapping"]
     q_param = fmap.get("period_query_param", "periode")
@@ -300,30 +308,77 @@ def fetch_scm_overtime(period: str) -> dict[str, Any]:
     emp_field = fmap.get("employee_code_field", "kode_karyawan")
     ot_field = fmap.get("overtime_hours_field", "total_jam_lembur")
     note_field = fmap.get("note_field", "catatan")
+    date_field = fmap.get("date_field", "tanggal")
+    detail_field = fmap.get("daily_detail_field", "rincian")
+    detail_hours_field = fmap.get("daily_hours_field", "jam")
 
-    sync_date = f"{period}-25"
+    period_start, period_end = period_bounds(period)
+    period_workdays = working_days(period_start, period_end)
+    fallback_date = (period_workdays[-1] if period_workdays else period_end).isoformat()
+
+    def _daily_entries(item: dict[str, Any]) -> list[tuple[str, float]]:
+        entries: list[tuple[str, float]] = []
+        detail = item.get(detail_field)
+        if isinstance(detail, list):
+            for d in detail:
+                if not isinstance(d, dict):
+                    continue
+                tgl = str(d.get(date_field) or d.get("tanggal") or d.get("date") or "").strip()[:10]
+                jam = float(d.get(detail_hours_field, d.get("jam_lembur", 0)) or 0)
+                if tgl.startswith(period) and jam > 0:
+                    entries.append((tgl, jam))
+        if not entries:
+            tgl = str(item.get(date_field) or "").strip()[:10]
+            if tgl.startswith(period):
+                entries.append((tgl, float(item.get(ot_field, 0) or 0)))
+        return entries
+
     overtime_map: dict[str, dict[str, Any]] = {}
 
     with db_session() as conn:
+        # Sinkron ulang = ganti data SCM periode ini (termasuk tumpukan lama di satu tanggal).
+        conn.execute(
+            "DELETE FROM attendance_logs WHERE source = 'SCM_SYNC' AND work_date LIKE ?",
+            (f"{period}-%",),
+        )
         for item in raw_items:
             ecode = str(item.get(emp_field, "")).strip()
-            hours = float(item.get(ot_field, 0) or 0)
-            note = str(item.get(note_field, "Sinkronisasi lembur SCM") or "Sinkronisasi lembur SCM")
             if not ecode:
                 continue
+            note = str(item.get(note_field, "Sinkronisasi lembur SCM") or "Sinkronisasi lembur SCM")
+            entries = _daily_entries(item)
+            daily = bool(entries)
+            if not entries:
+                total = float(item.get(ot_field, 0) or 0)
+                entries = [(fallback_date, total)] if total > 0 else []
+            hours = round(sum(h for _, h in entries), 2)
+
             emp_row = conn.execute(
                 "SELECT id FROM employees WHERE employee_code = ?", (ecode,),
             ).fetchone()
-            overtime_map[ecode] = {"overtime_hours": hours, "note": note, "matched_in_hrm": bool(emp_row)}
-            if emp_row and hours > 0:
+            prev = overtime_map.get(ecode, {"overtime_hours": 0.0, "days": 0})
+            overtime_map[ecode] = {
+                "overtime_hours": round(prev["overtime_hours"] + hours, 2),
+                "days": prev["days"] + len(entries),
+                "daily_detail": daily,
+                "note": note,
+                "matched_in_hrm": bool(emp_row),
+            }
+            if not emp_row:
+                continue
+            for work_date, jam in entries:
+                if jam <= 0:
+                    continue
+                row_note = f"[SCM] {note}" if daily else f"[SCM] Rekap bulanan (SCM tidak kirim rincian harian) · {note}"
                 conn.execute(
                     """
                     INSERT INTO attendance_logs (employee_id, work_date, status, regular_hours, overtime_hours, source, note)
                     VALUES (?, ?, 'HADIR', 0.0, ?, 'SCM_SYNC', ?)
                     ON CONFLICT(employee_id, work_date, source)
-                    DO UPDATE SET overtime_hours = excluded.overtime_hours, note = excluded.note
+                    DO UPDATE SET overtime_hours = attendance_logs.overtime_hours + excluded.overtime_hours,
+                                  note = excluded.note
                     """,
-                    (emp_row["id"], sync_date, hours, f"[SCM] {note}"),
+                    (emp_row["id"], work_date, jam, row_note),
                 )
 
     return {
@@ -480,12 +535,19 @@ def poll_payroll_status_from_finance(batch_code: str) -> dict[str, Any]:
     fin_ref = str(data.get(fmap.get("reference_field", "finance_ref"), "") or "")
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    mapped_local = (
-        "PAID"
-        if (remote_status in ("PAID", "LUNAS", "DISBURSED") or payment_status == "PAID")
-        else "SENT_TO_FINANCE"
-    )
+    remote_paid = remote_status in ("PAID", "LUNAS", "DISBURSED") or payment_status == "PAID"
+    remote_lines = data.get("lines") if isinstance(data.get("lines"), list) else []
     with db_session() as conn:
+        run_row = conn.execute("SELECT id, status FROM payroll_runs WHERE batch_code = ?", (batch_code,)).fetchone()
+        pay_res: dict[str, Any] = {"derived_batch_status": ""}
+        if run_row:
+            if remote_lines:
+                pay_res = apply_item_payment_status(conn, int(run_row["id"]), payment_status, remote_lines, fin_note)
+            elif remote_paid:
+                pay_res = apply_item_payment_status(conn, int(run_row["id"]), "PAID", None, fin_note)
+            elif payment_status == "FAILED":
+                pay_res = apply_item_payment_status(conn, int(run_row["id"]), "FAILED", None, fin_note)
+        mapped_local = pay_res.get("derived_batch_status") or "SENT_TO_FINANCE"
         conn.execute(
             """
             UPDATE payroll_runs
