@@ -14,18 +14,18 @@
     </div>
     <div class="flex flex-wrap gap-2">
       <button onclick="generatePayrollBatch()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold">
-        ⚙️ Hitung / Generate Payroll
+        Hitung Payroll &amp; Tarik Data CRM/SCM
       </button>
       <button id="btn-submit-fin" onclick="submitToFinance()" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">
-        📤 Kirim ke Keuangan (Kel. 2)
+        Kirim ke Keuangan (Kel. 2)
       </button>
       <button id="btn-poll-fin" onclick="pollFinanceStatus()" class="hidden px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-sm font-semibold">
-        🔄 Cek Status Bayar Keuangan
+        Cek Status Bayar Keuangan
       </button>
     </div>
   </div>
   <div class="lg:col-span-1 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-center">
-    <div class="text-xs text-slate-500" id="sum-batch-meta">Batch Payroll</div>
+    <div class="text-xs font-bold text-slate-600" id="sum-batch-meta">Batch Payroll</div>
     <div class="mt-1 font-bold text-slate-900" id="sum-batch">Status Pembayaran Gaji</div>
     <div class="mt-1.5" id="sum-status"></div>
     <div class="mt-2 text-xs" id="sum-fin-note"></div>
@@ -35,15 +35,15 @@
 <!-- Summary Cards -->
 <div class="no-print grid grid-cols-1 sm:grid-cols-3 gap-4" id="payroll-summary-cards">
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs text-slate-500">Total Gaji Kotor (Gross)</div>
+    <div class="text-xs font-bold text-slate-600">Total Gaji Kotor (Gross)</div>
     <div class="text-xl font-bold text-slate-900 mt-1" id="sum-gross">Rp 0</div>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs text-slate-500">Total Potongan (PPh21, BPJS, Alpha)</div>
+    <div class="text-xs font-bold text-slate-600">Total Potongan (PPh21, BPJS, Alpha)</div>
     <div class="text-xl font-bold text-rose-700 mt-1" id="sum-ded">Rp 0</div>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs text-slate-500">Total Dibayarkan (Net Payroll)</div>
+    <div class="text-xs font-bold text-slate-600">Total Dibayarkan (Net Payroll)</div>
     <div class="text-xl font-bold text-emerald-700 mt-1" id="sum-net">Rp 0</div>
     <div class="text-[11px] text-slate-500 mt-1" id="sum-fin-ref"></div>
   </div>
@@ -63,6 +63,7 @@
           <th class="p-3 text-right">Gaji Pokok</th>
           <th class="p-3 text-right">Tunjangan</th>
           <th class="p-3 text-right">Lembur (SCM+Int)</th>
+          <th class="p-3 text-right">Bonus</th>
           <th class="p-3 text-right">Potongan</th>
           <th class="p-3 text-right">Gaji Bersih</th>
           <th class="p-3">Catatan Integrasi</th>
@@ -80,7 +81,7 @@
     <div class="no-print flex justify-between items-center border-b border-slate-200 pb-3 mb-4">
       <h3 class="font-bold text-lg">Slip Gaji Digital</h3>
       <div class="flex gap-2">
-        <button onclick="window.print()" class="px-3 py-1 bg-slate-900 text-white rounded text-xs font-semibold">🖨️ Cetak</button>
+        <button onclick="window.print()" class="px-3 py-1 bg-slate-900 text-white rounded text-xs font-semibold">Cetak</button>
         <button onclick="closeModal('payslip-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
       </div>
     </div>
@@ -124,8 +125,8 @@ async function loadPayroll() {
     document.getElementById("sum-fin-ref").textContent = "";
     document.getElementById("sum-fin-note").innerHTML = "";
     document.getElementById("payroll-items-body").innerHTML = `
-      <tr><td colspan="8" class="p-6 text-center text-slate-400">
-        Klik <b>"Hitung / Generate Payroll"</b> untuk menarik komisi CRM & lembur SCM lalu menghitung gaji periode ${esc(period)}.
+      <tr><td colspan="9" class="p-6 text-center text-slate-400">
+        Klik <b>"Hitung Payroll &amp; Tarik Data CRM/SCM"</b> untuk menarik komisi CRM &amp; lembur SCM lalu menghitung gaji periode ${esc(period)}.
       </td></tr>`;
     btnSub.classList.add("hidden");
     btnPoll.classList.add("hidden");
@@ -153,7 +154,7 @@ async function loadPayroll() {
     noteEl.innerHTML = "";
   }
 
-  btnSub.textContent = data.status === "REJECTED" ? "📤 Kirim Ulang ke Keuangan" : "📤 Kirim ke Keuangan (Kel. 2)";
+  btnSub.textContent = data.status === "REJECTED" ? "Kirim Ulang ke Keuangan" : "Kirim ke Keuangan (Kel. 2)";
   btnSub.classList.toggle("hidden", data.status !== "FINAL" && data.status !== "REJECTED");
   btnPoll.classList.toggle("hidden", data.status !== "SENT_TO_FINANCE");
 
@@ -167,13 +168,18 @@ async function loadPayroll() {
         <td class="p-3">
           <div class="font-semibold text-slate-900">${esc(it.employee_code)} · ${esc(it.full_name)}</div>
           <div class="text-[11px] text-slate-500">${esc(it.department_name)} (${esc(it.cost_center || '-')}) · ${esc(it.position_title)}</div>
+          <div class="mt-1">${laborCategoryBadge(it.labor_category)}</div>
         </td>
         <td class="p-3 text-right">${formatRupiah(it.base_salary)}</td>
-        <td class="p-3 text-right">${formatRupiah(it.fixed_allowance)}</td>
+        <td class="p-3 text-right">
+          <div>${formatRupiah(it.fixed_allowance)}</div>
+          ${(it.shift_allowance || 0) > 0 ? `<div class="text-[11px] text-amber-700">+ Shift ${formatRupiah(it.shift_allowance)}</div>` : ""}
+        </td>
         <td class="p-3 text-right">
           <div>${formatRupiah(it.overtime_pay)}</div>
           <div class="text-[11px] text-slate-400">${it.overtime_hours} jam</div>
         </td>
+        <td class="p-3 text-right font-medium text-emerald-700">${formatRupiah(it.other_bonus || 0)}</td>
         <td class="p-3 text-right text-rose-700">-${formatRupiah(totDed)}</td>
         <td class="p-3 text-right font-bold text-emerald-700">${formatRupiah(it.net_salary)}</td>
         <td class="p-3 text-slate-600">${esc(it.note || "-")}</td>
@@ -246,14 +252,17 @@ async function openPayslip(itemId) {
         <div><span class="text-slate-500">Jabatan:</span> ${esc(p.position_title)}</div>
         <div><span class="text-slate-500">Departemen:</span> ${esc(p.department_name)} (${esc(p.cost_center || '-')})</div>
         <div><span class="text-slate-500">Transfer:</span> ${esc(p.bank_name)} ${esc(p.bank_account)}</div>
+        <div><span class="text-slate-500">Kategori:</span> ${laborCategoryBadge(p.labor_category)}</div>
         <div><span class="text-slate-500">Status Batch:</span> ${payrollStatusBadge(p.batch_status)}</div>
       </div>
       <div class="space-y-1.5 text-xs">
         <div class="font-bold text-slate-700 uppercase">Penerimaan</div>
         <div class="flex justify-between"><span>Gaji Pokok</span><span>${formatRupiah(p.base_salary)}</span></div>
         <div class="flex justify-between"><span>Tunjangan Tetap</span><span>${formatRupiah(p.fixed_allowance)}</span></div>
+        <div class="flex justify-between"><span>Tunjangan Shift Pabrik</span><span>${formatRupiah(p.shift_allowance || 0)}</span></div>
         <div class="flex justify-between"><span>Upah Lembur (${p.overtime_hours} jam)</span><span>${formatRupiah(p.overtime_pay)}</span></div>
         <div class="flex justify-between"><span>Komisi Sales (dari CRM)</span><span>${formatRupiah(p.crm_commission)}</span></div>
+        <div class="flex justify-between"><span>Bonus (KPI, Target &amp; Kehadiran)</span><span>${formatRupiah(p.other_bonus || 0)}</span></div>
         <div class="flex justify-between font-bold border-t border-slate-200 pt-1"><span>Total Pendapatan Kotor</span><span>${formatRupiah(p.gross_salary)}</span></div>
       </div>
       <div class="space-y-1.5 text-xs">

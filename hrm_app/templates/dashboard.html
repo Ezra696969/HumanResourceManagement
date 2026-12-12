@@ -1,103 +1,168 @@
 {% extends "base.html" %}
 {% block page_header %}{% endblock %}
 {% block content %}
-<div class="ui-titlebar">
-  <h1 class="ui-page-title">Dashboard Eksekutif</h1>
-  <div class="ui-titlebar-actions">
-    <a href="/payroll" class="ui-btn ui-btn-primary">Proses Payroll ({{ default_period }})</a>
+<!-- Header Bar ala Pangong -->
+<div class="pg-page-head">
+  <div>
+    <h1 class="pg-page-title">Manajemen SDM &amp; Manufaktur</h1>
+    <p class="pg-page-sub">
+      {{ company.company_name }} · {{ company.industry_label }}.
+      <a href="/integration">Buka Integration Hub</a>
+    </p>
+  </div>
+  <div class="pg-chip-bar">
+    <a href="/attendance" class="pg-filter-pill">
+      <span>Periode</span>
+      <strong class="text-slate-900">{{ default_period }}</strong>
+    </a>
+    <a href="/bonus" class="pg-filter-pill">Bonus &amp; Insentif</a>
+    <a href="/payroll" class="pg-cta-blue">Proses Payroll</a>
   </div>
 </div>
 
-<div class="ui-panel dash-profile">
-  <h2 class="text-lg font-semibold" id="dash-company-name">{{ company.company_name }}</h2>
-</div>
-
-<!-- KPI -->
-<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-  <div class="ui-panel dash-kpi">
-    <div class="dash-kpi-label">Karyawan Aktif</div>
-    <div class="dash-kpi-value" id="kpi-active">-</div>
-    <a href="/employees" class="dash-kpi-foot">Cek rincian →</a>
-  </div>
-  <div class="ui-panel dash-kpi">
-    <div class="dash-kpi-label">Tingkat Kehadiran {{ default_period }}</div>
-    <div class="dash-kpi-value" id="kpi-attendance">-</div>
-    <a href="/attendance#kehadiran" class="dash-kpi-foot" id="kpi-attendance-foot">Lihat data kehadiran →</a>
-  </div>
-  <div class="ui-panel dash-kpi">
-    <div class="dash-kpi-label">Jam Lembur {{ default_period }}</div>
-    <div class="dash-kpi-value" id="kpi-overtime">-</div>
-    <a href="/attendance#lembur" class="dash-kpi-foot" id="kpi-overtime-foot">Lihat rekap lembur →</a>
-  </div>
-  <div class="ui-panel dash-kpi">
-    <div class="dash-kpi-label">Payroll {{ default_period }}</div>
-    <div class="dash-kpi-value text-emerald-700" id="kpi-payroll-net">Belum dibuat</div>
-    <div class="dash-kpi-foot" id="kpi-payroll-status">Status: -</div>
-  </div>
-</div>
-
-<div class="grid grid-cols-1 xl:grid-cols-[1.45fr_1fr] gap-4 items-start">
-  <!-- Perlu tindakan -->
-  <div class="ui-panel">
-    <div class="flex items-center justify-between gap-3 mb-1">
-      <h3 class="font-semibold text-slate-900">Perlu Tindakan</h3>
-      <span id="todo-count" class="ui-count hidden"></span>
+<!-- Row 1: Connected 4-Column Pangong KPI Strip -->
+<section class="pg-kpi-strip" aria-label="Ringkasan KPI SDM">
+  <div class="pg-kpi-cell">
+    <div class="pg-kpi-top">
+      <span class="pg-kpi-label">Karyawan Aktif</span>
+      <span class="pg-kpi-delta text-emerald-600" id="kpi-active-badge">100%</span>
     </div>
-    <p class="text-xs text-slate-500 mb-4">Pengajuan dan pekerjaan HR yang baru masuk atau belum selesai</p>
-    <div id="todo-list" class="dash-todo-list">
-      <div class="text-sm text-slate-400">Memuat...</div>
-    </div>
+    <div class="pg-kpi-num" id="kpi-active">-</div>
+    <a href="/employees" class="pg-kpi-sub" id="kpi-active-sub">Memuat komposisi SDM...</a>
   </div>
 
-  <!-- Ringkasan modul -->
-  <div class="space-y-4">
-    <div class="ui-panel">
-      <div class="flex items-center justify-between gap-3">
-        <h3 class="font-semibold text-slate-900">Absensi Harian</h3>
-        <a href="/attendance#kehadiran" class="ui-name-link text-xs font-semibold">Buka →</a>
+  <div class="pg-kpi-cell">
+    <div class="pg-kpi-top">
+      <span class="pg-kpi-label">Tingkat Kehadiran</span>
+      <span class="pg-kpi-delta text-emerald-600" id="kpi-attendance-delta">-</span>
+    </div>
+    <div class="pg-kpi-num" id="kpi-attendance">-</div>
+    <a href="/attendance#kehadiran" class="pg-kpi-sub" id="kpi-attendance-foot">Memuat rekap absensi...</a>
+  </div>
+
+  <div class="pg-kpi-cell">
+    <div class="pg-kpi-top">
+      <span class="pg-kpi-label">Jam Lembur</span>
+      <span class="pg-kpi-delta text-blue-500" id="kpi-overtime-delta">SCM + Int</span>
+    </div>
+    <div class="pg-kpi-num" id="kpi-overtime">-</div>
+    <a href="/attendance#lembur" class="pg-kpi-sub" id="kpi-overtime-foot">Memuat data lembur...</a>
+  </div>
+
+  <div class="pg-kpi-cell">
+    <div class="pg-kpi-top">
+      <span class="pg-kpi-label">Net Payroll {{ default_period }}</span>
+      <span class="pg-kpi-delta" id="kpi-payroll-delta">-</span>
+    </div>
+    <div class="pg-kpi-num text-2xl" id="kpi-payroll-net">Belum dibuat</div>
+    <a href="/payroll" class="pg-kpi-sub" id="kpi-payroll-status">Status: Belum dihitung</a>
+  </div>
+</section>
+
+<!-- Row 2: Diverging Attendance Bar Chart + Key Metrics Sparkline Table -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+  <!-- Left (7 cols): Diverging Bar Chart ala Pangong Youtube Subscribers -->
+  <div class="xl:col-span-7 pg-card flex flex-col">
+    <div class="pg-card-head">
+      <div>
+        <h2 class="pg-card-title">Aktivitas Kehadiran Harian</h2>
       </div>
-      <div class="dash-daynav">
-        <button type="button" class="ui-icon-btn dash-daynav-btn" id="day-prev" onclick="shiftDay(-1)" aria-label="Hari sebelumnya">‹</button>
-        <div class="text-center min-w-0">
-          <div class="font-semibold text-slate-900" id="day-label">-</div>
-          <div class="text-[11px] text-slate-500" id="day-note"></div>
+      <div class="flex items-center gap-3">
+        <span class="text-xs text-slate-400" id="att-chart-caption">Periode {{ default_period }}</span>
+        <a href="/attendance#kehadiran" class="pg-card-action">Lihat Semua</a>
+      </div>
+    </div>
+    <div class="pg-card-body flex-1 flex flex-col justify-between">
+      <div class="pg-legend">
+        <span class="pg-legend-item"><i class="pg-dot" style="background:#16b364"></i>Hadir</span>
+        <span class="pg-legend-item"><i class="pg-dot" style="background:#d5dce4"></i>Terlambat / Absen / Belum Catat</span>
+      </div>
+      <div id="diverging-chart" class="w-full overflow-x-auto"></div>
+      <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <span id="day-selected-summary">Klik batang tanggal untuk melihat rincian kehadiran harian</span>
+        <a href="/attendance#kehadiran" class="text-blue-600 font-medium hover:underline">Kelola Absensi &amp; Shift</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right (5 cols): Key Metrics Table ala Pangong LinkedIn Key Metrics -->
+  <div class="xl:col-span-5 pg-card flex flex-col">
+    <div class="pg-card-head">
+      <h2 class="pg-card-title">Metrik Utama SDM</h2>
+      <a href="/employees" class="pg-card-action">Detail</a>
+    </div>
+    <div class="pg-card-body flex-1">
+      <table class="pg-metrics-table">
+        <thead>
+          <tr>
+            <th>Metrik</th>
+            <th>Proporsi</th>
+            <th class="text-right">Jumlah</th>
+            <th class="text-right">Tren</th>
+          </tr>
+        </thead>
+        <tbody id="pg-key-metrics-body">
+          <tr><td colspan="4" class="text-center text-slate-400 py-6">Memuat metrik...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Row 3: Manufacturing Cost Grouped Chart & Dept Breakdown + Action Center & Recruitment -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+  <!-- Left (6 cols): Struktur Biaya SDM Manufaktur + Tabel Departemen -->
+  <div class="xl:col-span-6 pg-card">
+    <div class="pg-card-head">
+      <div>
+        <h2 class="pg-card-title">Struktur Biaya SDM Manufaktur</h2>
+      </div>
+      <a href="/employees" class="pg-card-action">Filter Kategori</a>
+    </div>
+    <div class="pg-card-body space-y-5">
+      <div id="labor-bar-chart"></div>
+      <div class="ui-table-wrap">
+        <table class="ui-table">
+          <thead>
+            <tr>
+              <th>Kode</th>
+              <th>Departemen</th>
+              <th class="text-right">Karyawan</th>
+              <th class="text-right">Gaji Tetap / Bln</th>
+            </tr>
+          </thead>
+          <tbody id="dept-breakdown-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right (6 cols): Perlu Tindakan & Pipeline Rekrutmen -->
+  <div id="todo-section" class="xl:col-span-6 space-y-5">
+    <div class="pg-card">
+      <div class="pg-card-head">
+        <div class="flex items-center gap-2">
+          <h2 class="pg-card-title">Perlu Tindakan HR</h2>
+          <span id="todo-count" class="ui-count hidden"></span>
         </div>
-        <button type="button" class="ui-icon-btn dash-daynav-btn" id="day-next" onclick="shiftDay(1)" aria-label="Hari berikutnya">›</button>
+        <a href="/recruitment" class="pg-card-action">Rekrutmen</a>
       </div>
-      <div class="dash-day-grid" id="sum-attendance"></div>
-      <div class="dash-strip" id="day-strip" aria-label="Komposisi kehadiran per hari"></div>
-      <div class="dash-legend">
-        <span><i style="background:#0e9f6e"></i>Hadir</span>
-        <span><i style="background:#f59e0b"></i>Terlambat</span>
-        <span><i style="background:#d4d4d4"></i>Izin/sakit/cuti</span>
-        <span><i style="background:#ef4444"></i>Alpha</span>
+      <div class="pg-card-body">
+        <div id="todo-list" class="dash-todo-list">
+          <div class="text-xs text-slate-400">Memuat daftar tindakan...</div>
+        </div>
       </div>
     </div>
-    <div class="ui-panel">
-      <div class="flex items-center justify-between gap-3 mb-3">
-        <h3 class="font-semibold text-slate-900">Rekrutmen</h3>
-        <a href="/recruitment" class="ui-name-link text-xs font-semibold">Buka →</a>
-      </div>
-      <div class="dash-mini-grid" id="sum-recruitment"></div>
-    </div>
-  </div>
-</div>
 
-<div class="ui-panel">
-  <h3 class="font-semibold text-slate-900">Komposisi Departemen & Beban Gaji Tetap</h3>
-  <p class="text-xs text-slate-500 mb-4">Ringkasan SDM aktif per unit organisasi</p>
-  <div class="ui-table-wrap">
-    <table class="ui-table">
-      <thead>
-        <tr>
-          <th>Kode</th>
-          <th>Departemen</th>
-          <th class="text-right">Karyawan</th>
-          <th class="text-right">Gaji Tetap / Bln</th>
-        </tr>
-      </thead>
-      <tbody id="dept-breakdown-body"></tbody>
-    </table>
+    <div class="pg-card">
+      <div class="pg-card-head">
+        <h2 class="pg-card-title">Ringkasan Pipeline Rekrutmen</h2>
+        <a href="/recruitment" class="pg-card-action">Buka Pipeline</a>
+      </div>
+      <div class="pg-card-body">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="sum-recruitment"></div>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
@@ -106,89 +171,7 @@
 <script>
 const PERIOD = "{{ default_period }}";
 const ACTIVE_STAGES = ["SCREENING", "INTERVIEW", "OFFERED"];
-const dayState = { dates: [], idx: 0, byDate: new Map(), activeCount: 0 };
-
-function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function dayCounts(rows) {
-  const c = { HADIR: 0, TERLAMBAT: 0, AWAY: 0, ALPHA: 0, employees: new Set() };
-  rows.forEach(a => {
-    c.employees.add(a.employee_id);
-    if (a.status === "HADIR") c.HADIR++;
-    else if (a.status === "TERLAMBAT") c.TERLAMBAT++;
-    else if (a.status === "ALPHA") c.ALPHA++;
-    else c.AWAY++;
-  });
-  return c;
-}
-function setupDays(attendance, activeCount) {
-  dayState.byDate = new Map();
-  attendance.forEach(a => {
-    if (!dayState.byDate.has(a.work_date)) dayState.byDate.set(a.work_date, []);
-    dayState.byDate.get(a.work_date).push(a);
-  });
-  dayState.dates = [...dayState.byDate.keys()].sort();
-  dayState.activeCount = activeCount;
-  const today = todayIso();
-  const upToToday = dayState.dates.filter(d => d <= today);
-  const pick = upToToday.length ? upToToday[upToToday.length - 1] : dayState.dates[dayState.dates.length - 1];
-  dayState.idx = Math.max(0, dayState.dates.indexOf(pick));
-  renderDay();
-}
-function shiftDay(step) {
-  const next = dayState.idx + step;
-  if (next < 0 || next >= dayState.dates.length) return;
-  dayState.idx = next;
-  renderDay();
-}
-function selectDay(i) {
-  dayState.idx = i;
-  renderDay();
-}
-function renderDay() {
-  const grid = document.getElementById("sum-attendance");
-  if (!dayState.dates.length) {
-    document.getElementById("day-label").textContent = "Belum ada catatan";
-    document.getElementById("day-note").textContent = `Periode ${PERIOD}`;
-    grid.innerHTML = "";
-    document.getElementById("day-strip").innerHTML = "";
-    document.getElementById("day-prev").disabled = document.getElementById("day-next").disabled = true;
-    return;
-  }
-  const date = dayState.dates[dayState.idx];
-  const c = dayCounts(dayState.byDate.get(date));
-  const missing = Math.max(0, dayState.activeCount - c.employees.size);
-  const d = new Date(date + "T00:00:00");
-  document.getElementById("day-label").textContent =
-    d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const today = todayIso();
-  document.getElementById("day-note").textContent = date === today ? "Hari ini"
-    : (dayState.idx === dayState.dates.length - 1 && today > date ? "Hari ini belum ada catatan · menampilkan hari kerja terakhir" : "");
-  document.getElementById("day-prev").disabled = dayState.idx === 0;
-  document.getElementById("day-next").disabled = dayState.idx === dayState.dates.length - 1;
-
-  grid.innerHTML =
-    mini(`${c.HADIR}<span class="dash-mini-of">/${dayState.activeCount}</span>`, "Hadir tepat waktu", "text-emerald-700") +
-    mini(c.TERLAMBAT, "Terlambat", c.TERLAMBAT ? "text-amber-600" : "") +
-    mini(c.AWAY, "Izin / sakit / cuti") +
-    mini(c.ALPHA, "Alpha", c.ALPHA ? "text-rose-600" : "") +
-    mini(missing, "Belum tercatat", missing ? "text-amber-600" : "");
-
-  document.getElementById("day-strip").innerHTML = dayState.dates.map((dt, i) => {
-    const k = dayCounts(dayState.byDate.get(dt));
-    const total = Math.max(dayState.activeCount, k.employees.size, 1);
-    const seg = (n, color) => n ? `<span style="height:${(n / total) * 100}%;background:${color}"></span>` : "";
-    const day = new Date(dt + "T00:00:00");
-    const label = day.toLocaleDateString("id-ID", { weekday: "short" }) + " " + day.getDate();
-    const tip = `${label}: ${k.HADIR} hadir, ${k.TERLAMBAT} terlambat, ${k.AWAY} izin/sakit/cuti, ${k.ALPHA} alpha`;
-    return `<button type="button" class="dash-strip-day ${i === dayState.idx ? "is-active" : ""}" onclick="selectDay(${i})" title="${esc(tip)}" aria-label="${esc(tip)}">
-      <span class="dash-strip-bar">${seg(k.HADIR, "#0e9f6e")}${seg(k.TERLAMBAT, "#f59e0b")}${seg(k.AWAY, "#d4d4d4")}${seg(k.ALPHA, "#ef4444")}</span>
-      <span class="dash-strip-label">${esc(label)}</span>
-    </button>`;
-  }).join("");
-}
+const dayState = { dates: [], selectedDate: "", byDate: new Map(), activeCount: 0 };
 
 function fmtStamp(ts) {
   const d = new Date(String(ts || "").replace(" ", "T"));
@@ -200,18 +183,171 @@ function fmtDay(iso) {
   const d = new Date(iso + "T00:00:00");
   return Number.isNaN(d.getTime()) ? esc(iso) : d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
-function mini(value, label, tone = "") {
-  return `<div class="dash-mini"><div class="dash-mini-value ${tone}">${value}</div><div class="dash-mini-label">${label}</div></div>`;
+
+function dayCounts(rows) {
+  const c = { HADIR: 0, TERLAMBAT: 0, AWAY: 0, ALPHA: 0, employees: new Set() };
+  rows.forEach(a => {
+    c.employees.add(a.employee_id);
+    if (a.status === "HADIR") c.HADIR++;
+    else if (a.status === "TERLAMBAT") c.TERLAMBAT++;
+    else if (a.status === "ALPHA") c.ALPHA++;
+    else c.AWAY++;
+  });
+  return c;
 }
-function todoItem({ tone, kind, title, meta, actions }) {
-  return `<div class="dash-todo" data-tone="${tone}">
-    <div class="min-w-0">
-      <div class="dash-todo-kind">${kind}</div>
-      <div class="text-sm text-slate-900">${title}</div>
-      ${meta ? `<div class="text-xs text-slate-500 mt-0.5">${meta}</div>` : ""}
+
+function selectChartDay(dt) {
+  dayState.selectedDate = dt;
+  renderDivergingChart();
+}
+
+function renderDivergingChart() {
+  const el = document.getElementById("diverging-chart");
+  const summaryEl = document.getElementById("day-selected-summary");
+  const dates = dayState.dates;
+  if (!dates.length) {
+    el.innerHTML = `<div class="dash-empty">Belum ada catatan kehadiran pada periode ${esc(PERIOD)}.</div>`;
+    summaryEl.textContent = "Catat kehadiran pada menu Absensi & Shift.";
+    return;
+  }
+
+  const maxY = Math.max(dayState.activeCount, 4);
+  const w = Math.max(540, dates.length * 46 + 48);
+  const h = 230;
+  const midY = 122;
+  const upScale = 96 / maxY;
+  const downScale = 76 / maxY;
+  const leftPad = 34;
+  const stepX = (w - leftPad - 16) / dates.length;
+  const barW = Math.min(14, Math.max(8, stepX * 0.36));
+
+  let gridSvg = "";
+  [1, 0.5, 0, -0.5, -1].forEach(ratio => {
+    const y = ratio >= 0 ? midY - ratio * 96 : midY - ratio * 76;
+    const val = Math.round(ratio * maxY);
+    gridSvg += `<line x1="${leftPad}" y1="${y.toFixed(1)}" x2="${w - 8}" y2="${y.toFixed(1)}" stroke="${ratio === 0 ? "#cbd5e1" : "#eef2f6"}" stroke-width="1" />`;
+    gridSvg += `<text x="${leftPad - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#94a3b8">${val}</text>`;
+  });
+
+  const barsSvg = dates.map((dt, idx) => {
+    const k = dayCounts(dayState.byDate.get(dt));
+    const neg = Math.max(0, (dayState.activeCount - k.HADIR));
+    const cx = leftPad + stepX * idx + stepX / 2;
+    const upH = Math.max(2, k.HADIR * upScale);
+    const dnH = Math.max(2, neg * downScale);
+    const dObj = new Date(dt + "T00:00:00");
+    const lbl = String(dObj.getDate());
+    const active = dt === dayState.selectedDate;
+    return `
+      <g class="cursor-pointer" onclick="selectChartDay('${esc(dt)}')">
+        <rect x="${(cx - stepX / 2 + 2).toFixed(1)}" y="8" width="${(stepX - 4).toFixed(1)}" height="${h - 24}" rx="4"
+              fill="${active ? "rgba(31,162,243,0.08)" : "transparent"}" />
+        <rect x="${(cx - barW / 2).toFixed(1)}" y="${(midY - upH).toFixed(1)}" width="${barW}" height="${upH.toFixed(1)}" rx="3" fill="#16b364" />
+        <rect x="${(cx - barW / 2).toFixed(1)}" y="${midY}" width="${barW}" height="${dnH.toFixed(1)}" rx="3" fill="#d8dfe7" />
+        <text x="${cx.toFixed(1)}" y="${h - 4}" text-anchor="middle" font-size="10" font-weight="${active ? "700" : "500"}" fill="${active ? "#1fa2f3" : "#7b8898"}">${lbl}</text>
+      </g>
+    `;
+  }).join("");
+
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" class="w-full h-56 select-none" role="img" aria-label="Grafik Kehadiran Harian">${gridSvg}${barsSvg}</svg>`;
+
+  const sel = dayState.selectedDate || dates[dates.length - 1];
+  const sc = dayCounts(dayState.byDate.get(sel) || []);
+  const unlogged = Math.max(0, dayState.activeCount - sc.employees.size);
+  summaryEl.innerHTML = `<b>${fmtDay(sel)}</b>: ${sc.HADIR} hadir tepat waktu, ${sc.TERLAMBAT} terlambat, ${sc.AWAY} izin/sakit/cuti, ${sc.ALPHA} alpha, ${unlogged} belum tercatat.`;
+}
+
+function sparkSvg(points, id) {
+  const max = Math.max(...points, 1);
+  const w = 86, h = 24;
+  const coords = points.map((v, i) => {
+    const x = points.length === 1 ? w : (i / (points.length - 1)) * w;
+    const y = h - 3 - (v / max) * (h - 7);
+    return [x.toFixed(1), y.toFixed(1)];
+  });
+  const line = coords.map((p, i) => `${i === 0 ? "M" : "L"}${p[0]},${p[1]}`).join(" ");
+  const area = `${line} L${w},${h} L0,${h} Z`;
+  return `
+    <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="inline-block overflow-visible">
+      <defs>
+        <linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stop-color="#1fa2f3" stop-opacity="0.28" />
+          <stop offset="100%" stop-color="#1fa2f3" stop-opacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d="${area}" fill="url(#${id})" />
+      <path d="${line}" fill="none" stroke="#1fa2f3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  `;
+}
+
+function renderKeyMetrics(data, leaves, manpower, applicants, attendance) {
+  const active = Number(data.kpis.active_employees || 0);
+  const presentOnTime = attendance.filter(a => a.status === "HADIR").length;
+  const totalAtt = Math.max(attendance.length, 1);
+  const directAndOps = (data.labor_category_breakdown || [])
+    .filter(l => l.labor_category === "DIRECT_LABOR" || l.labor_category === "INDIRECT_LABOR")
+    .reduce((s, l) => s + Number(l.total_employees || 0), 0);
+  const activeCandidates = applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).length;
+  const alphaAndLeaves = attendance.filter(a => a.status === "ALPHA").length + leaves.filter(l => l.status === "PENDING").length;
+
+  const dayRates = dayState.dates.map(dt => dayCounts(dayState.byDate.get(dt)).HADIR);
+  const trend1 = dayRates.length >= 2 ? dayRates : [4, 6, 5, 8, Math.max(1, presentOnTime)];
+
+  const rows = [
+    { name: "Hadir Tepat Waktu", val: presentOnTime, total: attendance.length, pct: Math.round((presentOnTime / totalAtt) * 100), color: "#1fa2f3", pts: trend1 },
+    { name: "Tenaga Kerja Pabrik", val: directAndOps, total: active, pct: active ? Math.round((directAndOps / active) * 100) : 0, color: "#16b364", pts: [3, 5, 4, 6, Math.max(1, directAndOps)] },
+    { name: "Pipeline Kandidat", val: activeCandidates, total: applicants.length || activeCandidates, pct: Math.min(100, (activeCandidates + 1) * 22), color: "#f5a623", pts: [1, 2, 3, 2, Math.max(1, activeCandidates)] },
+    { name: "Alpha & Cuti Pending", val: alphaAndLeaves, total: manpower.length + leaves.length, pct: Math.min(100, alphaAndLeaves * 20), color: "#ef5350", pts: [2, 1, 3, 2, Math.max(1, alphaAndLeaves)] },
+  ];
+
+  document.getElementById("pg-key-metrics-body").innerHTML = rows.map((r, i) => `
+    <tr>
+      <td class="font-medium">${esc(r.name)}</td>
+      <td>
+        <div class="flex items-center gap-2.5">
+          <span class="tabular-nums font-medium w-7">${r.val}</span>
+          <div class="pg-prog-wrap"><div class="pg-prog-fill" style="width:${r.pct}%;background:${r.color}"></div></div>
+        </div>
+      </td>
+      <td class="text-right tabular-nums text-slate-500">${r.total}</td>
+      <td class="text-right">${sparkSvg(r.pts, "sp-" + i)}</td>
+    </tr>
+  `).join("");
+}
+
+function renderLaborChart(breakdown) {
+  const items = (breakdown || []).length ? breakdown : [
+    { labor_category: "DIRECT_LABOR", total_employees: 0, monthly_fixed_cost: 0 },
+    { labor_category: "INDIRECT_LABOR", total_employees: 0, monthly_fixed_cost: 0 },
+    { labor_category: "COMMERCIAL_SALES", total_employees: 0, monthly_fixed_cost: 0 },
+  ];
+  const meta = {
+    DIRECT_LABOR: { label: "Direct Labor (HPP)", color: "#1fa2f3" },
+    INDIRECT_LABOR: { label: "Indirect (Overhead)", color: "#16b364" },
+    COMMERCIAL_SALES: { label: "Commercial Sales", color: "#f5a623" },
+  };
+  const maxCost = Math.max(...items.map(i => Number(i.monthly_fixed_cost || 0)), 1);
+
+  document.getElementById("labor-bar-chart").innerHTML = `
+    <div class="grid grid-cols-3 gap-4 items-end pt-2">
+      ${items.map(it => {
+        const m = meta[it.labor_category] || { label: it.labor_category, color: "#94a3b8" };
+        const cost = Number(it.monthly_fixed_cost || 0);
+        const hPct = Math.max(12, Math.round((cost / maxCost) * 100));
+        return `
+          <div class="flex flex-col items-center text-center gap-1.5">
+            <div class="text-xs font-semibold text-slate-700">${formatRupiah(cost)}</div>
+            <div class="w-full max-w-[64px] h-28 flex items-end justify-center bg-slate-50 rounded border border-slate-100 p-1.5">
+              <div class="w-8 rounded-t transition-all" style="height:${hPct}%;background:${m.color}"></div>
+            </div>
+            <div class="text-[11px] font-semibold text-slate-800 leading-tight">${esc(m.label)}</div>
+            <div class="text-[11px] text-slate-400">${esc(it.total_employees)} karyawan</div>
+          </div>
+        `;
+      }).join("")}
     </div>
-    <div class="flex items-center gap-2 shrink-0">${actions}</div>
-  </div>`;
+  `;
 }
 
 async function loadDashboard() {
@@ -224,82 +360,57 @@ async function loadDashboard() {
       apiFetch(`/api/v1/attendance?period=${PERIOD}`),
     ]);
 
-    /* KPI */
-    document.getElementById("kpi-active").textContent = `${data.kpis.active_employees} / ${data.kpis.total_employees}`;
+    /* Row 1: KPI Strip */
+    const active = Number(data.kpis.active_employees || 0);
+    const totalAll = Number(data.kpis.total_employees || 0);
+    const pctActive = totalAll ? Math.round((active / totalAll) * 100) : 0;
+    document.getElementById("kpi-active").textContent = `${active} / ${totalAll}`;
+    document.getElementById("kpi-active-badge").textContent = `${pctActive}% Aktif`;
+    const lbd = data.labor_category_breakdown || [];
+    const lbdText = lbd.map(x => {
+      const tag = x.labor_category === "DIRECT_LABOR" ? "Direct" : x.labor_category === "COMMERCIAL_SALES" ? "Sales" : "Indirect";
+      return `${x.total_employees} ${tag}`;
+    }).join(" · ");
+    document.getElementById("kpi-active-sub").textContent = lbdText || "Master Karyawan";
 
     const present = attendance.filter(a => a.status === "HADIR" || a.status === "TERLAMBAT").length;
     const rate = attendance.length ? (present / attendance.length) * 100 : 0;
     document.getElementById("kpi-attendance").textContent = attendance.length
       ? `${rate.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%` : "-";
-    document.getElementById("kpi-attendance-foot").textContent = `${present} dari ${attendance.length} catatan hadir →`;
+    document.getElementById("kpi-attendance-delta").textContent = rate >= 90 ? "Baik" : "Pantau";
+    document.getElementById("kpi-attendance-delta").className = `pg-kpi-delta ${rate >= 90 ? "text-emerald-600" : "text-amber-600"}`;
+    document.getElementById("kpi-attendance-foot").textContent = `${present} dari ${attendance.length} catatan hadir`;
 
     const otHours = attendance.reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
     const otPeople = new Set(attendance.filter(a => Number(a.overtime_hours) > 0).map(a => a.employee_id)).size;
     document.getElementById("kpi-overtime").textContent = `${otHours.toLocaleString("id-ID", { maximumFractionDigits: 1 })} jam`;
-    document.getElementById("kpi-overtime-foot").textContent = `${otPeople} karyawan lembur →`;
+    document.getElementById("kpi-overtime-foot").textContent = `${otPeople} karyawan lembur tercatat`;
 
     const pr = data.kpis.latest_payroll;
     if (pr) {
       document.getElementById("kpi-payroll-net").textContent = formatRupiah(pr.total_net);
-      document.getElementById("kpi-payroll-status").innerHTML = `Status: ${statusBadge(pr.status)} (${pr.total_employees} pegawai)`;
+      document.getElementById("kpi-payroll-delta").textContent = pr.status;
+      document.getElementById("kpi-payroll-delta").className =
+        `pg-kpi-delta ${pr.status === "PAID" ? "text-emerald-600" : pr.status === "REJECTED" ? "text-rose-600" : "text-blue-500"}`;
+      document.getElementById("kpi-payroll-status").textContent = `${pr.batch_code} · ${pr.total_employees} pegawai`;
     }
 
-    /* Perlu tindakan */
-    const todos = [];
-    leaves.filter(l => l.status === "PENDING").forEach(l => todos.push({
-      at: l.created_at, tone: "amber", kind: "Pengajuan cuti",
-      title: `<b>${esc(l.full_name)}</b> mengajukan cuti ${esc(l.leave_type.toLowerCase())} ${l.days_count} hari`,
-      meta: `${fmtDay(l.start_date)}${l.end_date !== l.start_date ? " – " + fmtDay(l.end_date) : ""} · “${esc(l.reason)}” · diajukan ${fmtStamp(l.created_at)}`,
-      actions: `<button type="button" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700" onclick="decideLeave(${l.id}, 'REJECTED', this)">Tolak</button>
-                <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" onclick="decideLeave(${l.id}, 'APPROVED', this)">Setujui</button>`,
-    }));
-    manpower.filter(m => m.hiring_status === "OPEN" && m.finance_budget_status === "BELUM_CEK").forEach(m => todos.push({
-      at: m.created_at, tone: "amber", kind: `Permintaan SDM · dari ${esc(m.requester_system)}`,
-      title: `<b>${esc(m.request_code)}</b>: ${m.headcount} ${esc(m.position_title)}`,
-      meta: `${esc(m.cost_center)} · anggaran belum dicek ke Keuangan · masuk ${fmtStamp(m.created_at)}`,
-      actions: `<a href="/recruitment" class="ui-btn ui-btn-outline ui-btn-sm">Cek anggaran</a>`,
-    }));
-    applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).forEach(a => todos.push({
-      at: a.created_at, tone: "slate", kind: `Kandidat · tahap ${esc(a.stage)}`,
-      title: `<b>${esc(a.full_name)}</b> untuk ${esc(a.position_title)}`,
-      meta: `${esc(a.request_code)} · ${esc(a.department_name)}`,
-      actions: `<a href="/recruitment" class="ui-btn ui-btn-outline ui-btn-sm">Proses</a>`,
-    }));
-    if (!pr) todos.push({
-      at: "", tone: "slate", kind: "Payroll",
-      title: `Payroll periode <b>${esc(PERIOD)}</b> belum dibuat`,
-      meta: "Hitung gaji setelah data absensi & lembur periode ini final",
-      actions: `<a href="/payroll" class="ui-btn ui-btn-outline ui-btn-sm">Buat payroll</a>`,
+    /* Row 2: Attendance Chart + Key Metrics */
+    dayState.byDate = new Map();
+    attendance.forEach(a => {
+      if (!dayState.byDate.has(a.work_date)) dayState.byDate.set(a.work_date, []);
+      dayState.byDate.get(a.work_date).push(a);
     });
-    const alpha = attendance.filter(a => a.status === "ALPHA");
-    if (alpha.length) todos.push({
-      at: "", tone: "red", kind: "Absensi",
-      title: `${alpha.length} catatan <b>alpha</b> pada ${esc(PERIOD)}`,
-      meta: alpha.slice(0, 3).map(a => `${esc(a.full_name)} (${fmtDay(a.work_date)})`).join(", ") + " · memotong gaji di payroll",
-      actions: `<a href="/attendance#kehadiran" class="ui-btn ui-btn-outline ui-btn-sm">Periksa</a>`,
-    });
-    todos.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    dayState.dates = [...dayState.byDate.keys()].sort();
+    dayState.activeCount = active;
+    if (!dayState.selectedDate || !dayState.byDate.has(dayState.selectedDate)) {
+      dayState.selectedDate = dayState.dates[dayState.dates.length - 1] || "";
+    }
+    renderDivergingChart();
+    renderKeyMetrics(data, leaves, manpower, applicants, attendance);
 
-    const tc = document.getElementById("todo-count");
-    tc.textContent = todos.length;
-    tc.classList.toggle("hidden", todos.length === 0);
-    document.getElementById("todo-list").innerHTML = todos.length
-      ? todos.map(todoItem).join("")
-      : `<div class="dash-empty">Tidak ada yang perlu ditindaklanjuti. Semua pengajuan sudah diputuskan.</div>`;
-
-    /* Absensi harian */
-    setupDays(attendance, data.kpis.active_employees);
-
-    /* Ringkasan rekrutmen */
-    const openReq = manpower.filter(m => m.hiring_status === "OPEN");
-    const seats = openReq.reduce((s, m) => s + Math.max(0, m.headcount - m.hired_count), 0);
-    document.getElementById("sum-recruitment").innerHTML =
-      mini(openReq.length, "Permintaan open") +
-      mini(seats, "Posisi belum terisi") +
-      mini(applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).length, "Kandidat diproses") +
-      mini(applicants.filter(a => a.stage === "HIRED").length, "Diterima", "text-emerald-700");
-
-    /* Departemen */
+    /* Row 3 Left: Manufacturing Labor Breakdown + Department Table */
+    renderLaborChart(lbd);
     document.getElementById("dept-breakdown-body").innerHTML = data.department_breakdown.map(d => `
       <tr>
         <td class="font-mono text-xs font-semibold text-slate-500">${esc(d.code)}</td>
@@ -308,6 +419,71 @@ async function loadDashboard() {
         <td class="text-right tabular-nums font-medium whitespace-nowrap">${formatRupiah(d.monthly_fixed_cost)}</td>
       </tr>
     `).join("");
+
+    /* Row 3 Right: Perlu Tindakan & Rekrutmen */
+    const todos = [];
+    leaves.filter(l => l.status === "PENDING").forEach(l => todos.push({
+      at: l.created_at, tone: "amber", kind: "Pengajuan cuti",
+      title: `<b>${esc(l.full_name)}</b> mengajukan cuti ${esc(l.leave_type.toLowerCase())} ${l.days_count} hari`,
+      meta: `${fmtDay(l.start_date)}${l.end_date !== l.start_date ? " - " + fmtDay(l.end_date) : ""} · "${esc(l.reason)}" · ${fmtStamp(l.created_at)}`,
+      actions: `<button type="button" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700" onclick="decideLeave(${l.id}, 'REJECTED', this)">Tolak</button>
+                <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" onclick="decideLeave(${l.id}, 'APPROVED', this)">Setujui</button>`,
+    }));
+    manpower.filter(m => m.hiring_status === "OPEN" && m.finance_budget_status === "BELUM_CEK").forEach(m => todos.push({
+      at: m.created_at, tone: "amber", kind: `Permintaan SDM · ${esc(m.requester_system)}`,
+      title: `<b>${esc(m.request_code)}</b>: ${m.headcount} ${esc(m.position_title)}`,
+      meta: `${esc(m.cost_center)} · belum cek anggaran Keuangan · ${fmtStamp(m.created_at)}`,
+      actions: `<a href="/recruitment" class="ui-btn ui-btn-outline ui-btn-sm">Cek anggaran</a>`,
+    }));
+    applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).forEach(a => todos.push({
+      at: a.created_at, tone: "slate", kind: `Kandidat · ${esc(a.stage)}`,
+      title: `<b>${esc(a.full_name)}</b> untuk ${esc(a.position_title)}`,
+      meta: `${esc(a.request_code)} · ${esc(a.department_name)}`,
+      actions: `<a href="/recruitment" class="ui-btn ui-btn-outline ui-btn-sm">Proses</a>`,
+    }));
+    if (!pr) todos.push({
+      at: "", tone: "slate", kind: "Payroll",
+      title: `Payroll periode <b>${esc(PERIOD)}</b> belum dibuat`,
+      meta: "Hitung gaji setelah absensi, shift, dan bonus periode ini final",
+      actions: `<a href="/payroll" class="ui-btn ui-btn-outline ui-btn-sm">Buat payroll</a>`,
+    });
+    const alpha = attendance.filter(a => a.status === "ALPHA");
+    if (alpha.length) todos.push({
+      at: "", tone: "red", kind: "Absensi",
+      title: `${alpha.length} catatan <b>alpha</b> pada ${esc(PERIOD)}`,
+      meta: alpha.slice(0, 3).map(a => `${esc(a.full_name)} (${fmtDay(a.work_date)})`).join(", ") + " · memotong gaji & bonus hadir",
+      actions: `<a href="/attendance#kehadiran" class="ui-btn ui-btn-outline ui-btn-sm">Periksa</a>`,
+    });
+    todos.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+
+    const tc = document.getElementById("todo-count");
+    tc.textContent = todos.length;
+    tc.classList.toggle("hidden", todos.length === 0);
+    document.getElementById("todo-list").innerHTML = todos.length
+      ? todos.map(t => `
+        <div class="dash-todo" data-tone="${t.tone}">
+          <div class="min-w-0">
+            <div class="dash-todo-kind">${t.kind}</div>
+            <div class="text-sm text-slate-900">${t.title}</div>
+            ${t.meta ? `<div class="text-xs text-slate-500 mt-0.5">${t.meta}</div>` : ""}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">${t.actions}</div>
+        </div>
+      `).join("")
+      : `<div class="dash-empty">Tidak ada yang perlu ditindaklanjuti.</div>`;
+
+    const openReq = manpower.filter(m => m.hiring_status === "OPEN");
+    const seats = openReq.reduce((s, m) => s + Math.max(0, m.headcount - m.hired_count), 0);
+    const statBox = (v, lbl, cls = "text-slate-900") => `
+      <div class="p-3 rounded border border-slate-100 bg-slate-50">
+        <div class="text-xl font-bold ${cls}">${v}</div>
+        <div class="text-xs font-bold text-slate-600 mt-0.5">${lbl}</div>
+      </div>`;
+    document.getElementById("sum-recruitment").innerHTML =
+      statBox(openReq.length, "Permintaan Open") +
+      statBox(seats, "Posisi Kosong") +
+      statBox(applicants.filter(a => ACTIVE_STAGES.includes(a.stage)).length, "Kandidat Aktif") +
+      statBox(applicants.filter(a => a.stage === "HIRED").length, "Sudah Diterima", "text-emerald-600");
   } catch (err) {
     showToast("Gagal memuat dashboard: " + err.message, "error");
   }

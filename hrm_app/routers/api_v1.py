@@ -15,6 +15,8 @@ from hrm_app.schemas import (
     ApplicantStageUpdate,
     ApprovalCallbackRequest,
     AttendanceCreate,
+    BonusGenerateRequest,
+    BonusKpiUpdateRequest,
     EmployeeCreate,
     EmployeeUpdate,
     InboundClientCreate,
@@ -24,10 +26,16 @@ from hrm_app.schemas import (
     PartnerConfigUpdate,
     PaymentCallbackRequest,
     PayrollGenerateRequest,
-    ThemeSwitchRequest,
     TokenRequest,
 )
-from hrm_app.seed_data import THEME_PRESETS, seed_database
+from hrm_app.seed_data import infer_labor_category, seed_database
+from hrm_app.services.bonus_service import (
+    generate_bonus_run,
+    get_bonus_run,
+    list_bonus_runs,
+    update_bonus_item_kpi,
+    verify_bonus_with_finance,
+)
 from hrm_app.services.integration_service import (
     check_budget_remaining_from_finance,
     check_partner_health,
@@ -127,7 +135,7 @@ def external_list_employees(
     today = date.today().isoformat()
     sql = """
         SELECT e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
-               d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status,
+               d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.labor_category, e.status,
                e.k3_expiry_date
         FROM employees e
         JOIN departments d ON d.id = e.department_id
@@ -174,7 +182,7 @@ def external_get_employee(
         row = conn.execute(
             """
             SELECT e.employee_code, e.full_name, e.email, e.phone, d.code AS department_code,
-                   d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.status,
+                   d.name AS department_name, d.cost_center, e.position_title, e.integration_role, e.labor_category, e.status,
                    e.k3_expiry_date
             FROM employees e
             JOIN departments d ON d.id = e.department_id
@@ -655,24 +663,7 @@ def external_logs_summary(
 def get_system_profile() -> dict[str, Any]:
     with db_session() as conn:
         prof = dict(conn.execute("SELECT * FROM company_profile WHERE id = 1").fetchone())
-    return {
-        "profile": prof,
-        "available_themes": {
-            k: {"company_name": v["company_name"], "industry_label": v["industry_label"]}
-            for k, v in THEME_PRESETS.items()
-        },
-    }
-
-
-@router.post("/api/v1/system/switch-theme", tags=["Internal HRM - System"])
-def switch_company_theme(payload: ThemeSwitchRequest) -> dict[str, Any]:
-    """Mengganti profil studi kasus perusahaan (Software / Manufaktur / Telekomunikasi)."""
-    res = seed_database(
-        theme_key=payload.theme_key,
-        force_reset=True,
-        preserve_partners=payload.preserve_partners,
-    )
-    return {"message": f"Tema berhasil diubah ke {payload.theme_key}", **res}
+    return {"profile": prof}
 
 
 @router.get("/api/v1/dashboard", tags=["Internal HRM - Dashboard"])
@@ -710,6 +701,26 @@ def get_dashboard_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
                 """
             ).fetchall()
         ]
+        labor_rows = {
+            r["labor_category"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT COALESCE(labor_category, 'INDIRECT_LABOR') AS labor_category,
+                       COUNT(*) AS total_employees,
+                       COALESCE(SUM(base_salary + fixed_allowance), 0) AS monthly_fixed_cost
+                FROM employees
+                WHERE status != 'NONAKTIF'
+                GROUP BY COALESCE(labor_category, 'INDIRECT_LABOR')
+                """
+            ).fetchall()
+        }
+        labor_category_breakdown = [
+            labor_rows.get(
+                cat,
+                {"labor_category": cat, "total_employees": 0, "monthly_fixed_cost": 0},
+            )
+            for cat in ("DIRECT_LABOR", "INDIRECT_LABOR", "COMMERCIAL_SALES")
+        ]
         payroll_row = conn.execute(
             "SELECT * FROM payroll_runs WHERE period = ? ORDER BY id DESC LIMIT 1", (period,)
         ).fetchone()
@@ -738,6 +749,7 @@ def get_dashboard_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
             "latest_payroll": dict(payroll_row) if payroll_row else None,
         },
         "department_breakdown": dept_breakdown,
+        "labor_category_breakdown": labor_category_breakdown,
         "partners": partners,
         "recent_logs": recent_logs,
     }
@@ -762,6 +774,7 @@ def list_departments() -> list[dict[str, Any]]:
 def list_employees(
     department_id: Optional[int] = None,
     integration_role: Optional[str] = None,
+    labor_category: Optional[str] = None,
     status_filter: Optional[str] = Query(default=None, alias="status"),
     search: Optional[str] = None,
 ) -> list[dict[str, Any]]:
@@ -778,6 +791,9 @@ def list_employees(
     if integration_role:
         sql += " AND e.integration_role = ?"
         params.append(integration_role)
+    if labor_category:
+        sql += " AND e.labor_category = ?"
+        params.append(labor_category)
     if status_filter:
         sql += " AND e.status = ?"
         params.append(status_filter)
@@ -793,6 +809,7 @@ def list_employees(
 @router.post("/api/v1/employees", status_code=201, tags=["Internal HRM - Karyawan"])
 def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    labor_cat = payload.labor_category or infer_labor_category(payload.position_title, payload.integration_role)
     with db_session() as conn:
         emp_code = payload.employee_code or _next_code(conn, "employees", "employee_code", "EMP-", 3)
         try:
@@ -800,13 +817,13 @@ def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
                 """
                 INSERT INTO employees (
                     employee_code, full_name, email, phone, department_id, position_title,
-                    employment_type, integration_role, status, join_date, base_salary,
+                    employment_type, integration_role, labor_category, status, join_date, base_salary,
                     fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, k3_expiry_date, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     emp_code, payload.full_name, payload.email, payload.phone, payload.department_id,
-                    payload.position_title, payload.employment_type, payload.integration_role, payload.status,
+                    payload.position_title, payload.employment_type, payload.integration_role, labor_cat, payload.status,
                     payload.join_date, payload.base_salary, payload.fixed_allowance, payload.overtime_rate,
                     payload.bank_name, payload.bank_account, payload.leave_quota, payload.k3_expiry_date, payload.notes, now,
                 ),
@@ -888,15 +905,16 @@ def upsert_attendance(payload: AttendanceCreate) -> dict[str, Any]:
         try:
             conn.execute(
                 """
-                INSERT INTO attendance_logs (employee_id, work_date, status, regular_hours, overtime_hours, source, note)
-                VALUES (?, ?, ?, ?, ?, 'INTERNAL', ?)
+                INSERT INTO attendance_logs (employee_id, work_date, status, shift_code, regular_hours, overtime_hours, source, note)
+                VALUES (?, ?, ?, ?, ?, ?, 'INTERNAL', ?)
                 ON CONFLICT(employee_id, work_date, source)
                 DO UPDATE SET status = excluded.status,
+                              shift_code = excluded.shift_code,
                               regular_hours = excluded.regular_hours,
                               overtime_hours = excluded.overtime_hours,
                               note = excluded.note
                 """,
-                (payload.employee_id, payload.work_date, payload.status, payload.regular_hours, payload.overtime_hours, payload.note),
+                (payload.employee_id, payload.work_date, payload.status, payload.shift_code, payload.regular_hours, payload.overtime_hours, payload.note),
             )
             row = conn.execute(
                 """
@@ -1127,18 +1145,19 @@ def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[s
                     role = "SCM_OPS"
                 elif app_row["requester_system"] == "CRM":
                     role = "CRM_SALES"
+            labor_cat = infer_labor_category(app_row["position_title"], role)
             try:
                 conn.execute(
                     """
                     INSERT INTO employees (
                         employee_code, full_name, email, phone, department_id, position_title,
-                        employment_type, integration_role, status, join_date, base_salary,
+                        employment_type, integration_role, labor_category, status, join_date, base_salary,
                         fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, notes, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'KONTRAK', ?, 'AKTIF', ?, ?, 1000000, 55000, ?, ?, 12, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'KONTRAK', ?, ?, 'AKTIF', ?, ?, 1000000, 55000, ?, ?, 12, ?, ?)
                     """,
                     (
                         emp_code, app_row["full_name"], app_row["email"], app_row["phone"],
-                        app_row["department_id"], app_row["position_title"], role, today,
+                        app_row["department_id"], app_row["position_title"], role, labor_cat, today,
                         app_row["estimated_salary"], payload.hire_bank_name, payload.hire_bank_account,
                         f"Rekrutmen dari {app_row['requester_system']}", now,
                     ),
@@ -1231,7 +1250,55 @@ def api_sync_payroll_finance_status(period: str) -> dict[str, Any]:
 
 
 # ==============================================================================
-# INTEGRATION HUB (Konfigurasi Adaptif Partner, Kredensial Inbound, & Logs)
+# SISTEM BONUS & INSENTIF (Opsi 1-3 + Verifikasi Keuangan)
+# ==============================================================================
+
+@router.get("/api/v1/bonus", tags=["Internal HRM - Bonus & Insentif"])
+def get_all_bonus_runs() -> list[dict[str, Any]]:
+    return list_bonus_runs()
+
+
+@router.get("/api/v1/bonus/{period}", tags=["Internal HRM - Bonus & Insentif"])
+def get_bonus_by_period(period: str) -> dict[str, Any]:
+    run = get_bonus_run(period)
+    if not run:
+        return {"period": period, "exists": False, "items": []}
+    return {"exists": True, **run}
+
+
+@router.post("/api/v1/bonus/generate", tags=["Internal HRM - Bonus & Insentif"])
+def api_generate_bonus(payload: BonusGenerateRequest) -> dict[str, Any]:
+    try:
+        return generate_bonus_run(payload.period, sync_external=payload.sync_external)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.patch("/api/v1/bonus/{period}/items/{item_id}/kpi", tags=["Internal HRM - Bonus & Insentif"])
+def api_update_bonus_kpi(period: str, item_id: int, payload: BonusKpiUpdateRequest) -> dict[str, Any]:
+    try:
+        return update_bonus_item_kpi(period, item_id, payload.kpi_score)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/v1/bonus/{period}/verify-finance", tags=["Internal HRM - Bonus & Insentif"])
+def api_verify_bonus_finance(period: str) -> dict[str, Any]:
+    try:
+        res = verify_bonus_with_finance(period)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not res["success"]:
+        raise HTTPException(status_code=502, detail=res.get("error") or res)
+    return res
+
+
+# ==============================================================================
+# INTEGRATION HUB (Koneksi Mitra Ngrok, Kredensial Inbound, & Logs)
 # ==============================================================================
 
 SECRET_COLUMNS = ("client_secret", "api_key_value")
