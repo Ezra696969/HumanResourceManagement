@@ -68,9 +68,6 @@ function statusBadge(status) {
     HIRED: "badge-green",
     FILLED: "badge-green",
     HADIR: "badge-green",
-    VERIFIED_FINANCE: "badge-green",
-    APPLIED_TO_PAYROLL: "badge-green",
-    CUKUP: "badge-green",
     SENT_TO_FINANCE: "badge-blue",
     POSTED: "badge-blue",
     FINAL: "badge-blue",
@@ -92,27 +89,10 @@ function statusBadge(status) {
     NONAKTIF: "badge-red",
     OFFLINE: "badge-red",
     REJECTED: "badge-red",
-    BUDGET_INSUFFICIENT: "badge-red",
-    KURANG: "badge-red",
-    TIDAK_DITEMUKAN: "badge-red",
     FAILED: "badge-red",
     ALPHA: "badge-red",
   };
   return `<span class="badge ${map[s] || "badge-slate"}">${esc(s)}</span>`;
-}
-
-function laborCategoryBadge(cat) {
-  const c = String(cat || "INDIRECT_LABOR").toUpperCase();
-  if (c === "DIRECT_LABOR") return `<span class="badge badge-blue">Direct Labor (HPP)</span>`;
-  if (c === "COMMERCIAL_SALES") return `<span class="badge badge-purple">Sales (Commercial)</span>`;
-  return `<span class="badge badge-slate">Indirect (Overhead)</span>`;
-}
-
-function shiftBadge(code) {
-  const s = String(code || "SHIFT_1").toUpperCase();
-  if (s === "SHIFT_2") return `<span class="badge badge-amber">Shift 2 · Sore</span>`;
-  if (s === "SHIFT_3") return `<span class="badge badge-purple">Shift 3 · Malam</span>`;
-  return `<span class="badge badge-slate">Shift 1 · Pagi</span>`;
 }
 
 function openModal(id) {

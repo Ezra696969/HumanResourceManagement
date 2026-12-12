@@ -96,13 +96,6 @@ def page_recruitment(request: Request):
     return templates.TemplateResponse(request, "recruitment.html", _base_context(request, "recruitment", "Rekrutmen & Manpower"))
 
 
-@web_router.get("/bonus", response_class=HTMLResponse)
-def page_bonus(request: Request):
-    return templates.TemplateResponse(
-        request, "bonus.html", _base_context(request, "bonus", "Sistem Bonus & Insentif (Manufaktur)")
-    )
-
-
 @web_router.get("/payroll", response_class=HTMLResponse)
 def page_payroll(request: Request):
     return templates.TemplateResponse(request, "payroll.html", _base_context(request, "payroll", "Penggajian (Payroll) Terintegrasi"))

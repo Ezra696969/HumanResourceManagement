@@ -11,12 +11,6 @@
         <option value="SCM_OPS">SCM_OPS (Dipakai Kel. 8)</option>
         <option value="FINANCE">FINANCE</option>
       </select>
-      <select id="emp-filter-labor" onchange="loadEmployees()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm">
-        <option value="">Semua Kategori SDM</option>
-        <option value="DIRECT_LABOR">Direct Labor (HPP)</option>
-        <option value="INDIRECT_LABOR">Indirect Labor (Overhead)</option>
-        <option value="COMMERCIAL_SALES">Commercial Sales</option>
-      </select>
       <select id="emp-filter-status" onchange="loadEmployees()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm">
         <option value="">Semua Status</option>
         <option value="AKTIF" selected>AKTIF</option>
@@ -35,8 +29,8 @@
         <tr>
           <th class="p-3">Kode</th>
           <th class="p-3">Nama & Email</th>
-          <th class="p-3">Departemen &amp; Jabatan</th>
-          <th class="p-3">Kategori &amp; Role</th>
+          <th class="p-3">Departemen & Jabatan</th>
+          <th class="p-3">Role Integrasi</th>
           <th class="p-3 text-right">Gaji Pokok + Tunjangan</th>
           <th class="p-3">Status</th>
           <th class="p-3 text-right">Aksi</th>
@@ -57,8 +51,8 @@
     <form id="employee-form" onsubmit="saveEmployee(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
       <input type="hidden" id="emp-id" />
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Kode Karyawan *</label>
-        <input id="emp-code" required type="text" placeholder="EMP-001" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Kode Karyawan (opsional, auto jika kosong)</label>
+        <input id="emp-code" type="text" placeholder="EMP-009" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
       </div>
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap *</label>
@@ -95,14 +89,6 @@
           <option value="CRM_SALES">CRM_SALES (Tersedia untuk CRM Kel. 7)</option>
           <option value="SCM_OPS">SCM_OPS (Tersedia untuk SCM Kel. 8)</option>
           <option value="FINANCE">FINANCE</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Kategori Tenaga Kerja (Manufaktur)</label>
-        <select id="emp-labor" class="w-full border border-slate-300 rounded-lg px-3 py-2">
-          <option value="DIRECT_LABOR">Direct Labor (Operator Pabrik / HPP)</option>
-          <option value="INDIRECT_LABOR">Indirect Labor (Overhead &amp; Staf Kantor)</option>
-          <option value="COMMERCIAL_SALES">Commercial Sales (Penjualan OEM)</option>
         </select>
       </div>
       <div>
@@ -149,11 +135,9 @@ async function loadEmployees() {
   const q = new URLSearchParams();
   const s = document.getElementById("emp-search").value.trim();
   const r = document.getElementById("emp-filter-role").value;
-  const lc = document.getElementById("emp-filter-labor").value;
   const st = document.getElementById("emp-filter-status").value;
   if (s) q.set("search", s);
   if (r) q.set("integration_role", r);
-  if (lc) q.set("labor_category", lc);
   if (st) q.set("status", st);
 
   EMPLOYEES = await apiFetch("/api/v1/employees?" + q.toString());
@@ -173,10 +157,7 @@ async function loadEmployees() {
         <div class="font-medium text-slate-800">${esc(e.position_title)}</div>
         <div class="text-xs text-slate-500">${esc(e.department_name)} · ${esc(e.employment_type)}</div>
       </td>
-      <td class="p-3 space-y-1">
-        <div>${laborCategoryBadge(e.labor_category)}</div>
-        <div>${statusBadge(e.integration_role)}</div>
-      </td>
+      <td class="p-3">${statusBadge(e.integration_role)}</td>
       <td class="p-3 text-right">
         <div class="font-semibold">${formatRupiah(e.base_salary)}</div>
         <div class="text-xs text-slate-500">+ ${formatRupiah(e.fixed_allowance)}</div>
@@ -208,7 +189,6 @@ function openEmployeeModal(empId = null) {
       document.getElementById("emp-pos").value = e.position_title;
       document.getElementById("emp-type").value = e.employment_type;
       document.getElementById("emp-role").value = e.integration_role;
-      document.getElementById("emp-labor").value = e.labor_category || "INDIRECT_LABOR";
       document.getElementById("emp-salary").value = e.base_salary;
       document.getElementById("emp-allowance").value = e.fixed_allowance;
       document.getElementById("emp-ot-rate").value = e.overtime_rate;
@@ -230,7 +210,6 @@ async function saveEmployee(ev) {
     position_title: document.getElementById("emp-pos").value.trim(),
     employment_type: document.getElementById("emp-type").value,
     integration_role: document.getElementById("emp-role").value,
-    labor_category: document.getElementById("emp-labor").value,
     base_salary: Number(document.getElementById("emp-salary").value),
     fixed_allowance: Number(document.getElementById("emp-allowance").value),
     overtime_rate: Number(document.getElementById("emp-ot-rate").value),

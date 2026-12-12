@@ -53,15 +53,6 @@
         </select>
       </div>
       <div class="ui-field w-40">
-        <label for="f-shift">Shift</label>
-        <select id="f-shift" onchange="renderAttendance()">
-          <option value="">Semua shift</option>
-          <option value="SHIFT_1">Shift 1 (Pagi)</option>
-          <option value="SHIFT_2">Shift 2 (Sore)</option>
-          <option value="SHIFT_3">Shift 3 (Malam)</option>
-        </select>
-      </div>
-      <div class="ui-field w-40">
         <label for="f-source">Sumber</label>
         <select id="f-source" onchange="renderAttendance()">
           <option value="">Semua sumber</option>
@@ -140,7 +131,6 @@
             </th>
             <th><button type="button" class="ui-sort" data-sort="work_date" onclick="setSort('work_date')">Tanggal</button></th>
             <th><button type="button" class="ui-sort" data-sort="status" onclick="setSort('status')">Status</button></th>
-            <th>Shift</th>
             <th class="text-right"><button type="button" class="ui-sort" data-sort="regular_hours" onclick="setSort('regular_hours')">Reguler</button></th>
             <th class="text-right"><button type="button" class="ui-sort" data-sort="overtime_hours" onclick="setSort('overtime_hours')">Lembur</button></th>
             <th>Catatan</th>
@@ -253,14 +243,6 @@
           <label for="att-ot">Jam Lembur</label>
           <input id="att-ot" type="number" step="0.5" min="0" value="0" />
         </div>
-      </div>
-      <div class="ui-field">
-        <label for="att-shift">Shift Kerja (Pabrik)</label>
-        <select id="att-shift">
-          <option value="SHIFT_1">Shift 1 · Pagi (07:00–15:00 · Rp 0)</option>
-          <option value="SHIFT_2">Shift 2 · Sore (15:00–23:00 · +Rp 35.000/hr)</option>
-          <option value="SHIFT_3">Shift 3 · Malam (23:00–07:00 · +Rp 60.000/hr)</option>
-        </select>
       </div>
       <div class="ui-field">
         <label for="att-note">Catatan</label>
@@ -480,13 +462,11 @@ function baseFiltered() {
   const date = document.getElementById("f-date").value;
   const q = document.getElementById("f-search").value.trim().toLowerCase();
   const status = document.getElementById("f-status").value;
-  const shift = document.getElementById("f-shift").value;
   const source = document.getElementById("f-source").value;
   const dept = document.getElementById("f-dept").value;
   return state.attendance.filter(a =>
     (!date || a.work_date === date) &&
     (!status || a.status === status) &&
-    (!shift || (a.shift_code || "SHIFT_1") === shift) &&
     (!source || a.source === source) &&
     (!dept || a.department_name === dept) &&
     (!q || `${a.full_name} ${a.employee_code}`.toLowerCase().includes(q))
@@ -511,7 +491,7 @@ function toggleFilters() {
 }
 
 function resetFilters() {
-  ["f-status", "f-shift", "f-source", "f-dept", "f-date", "f-search"].forEach(id => (document.getElementById(id).value = ""));
+  ["f-status", "f-source", "f-dept", "f-date", "f-search"].forEach(id => (document.getElementById(id).value = ""));
   state.quick = "";
   renderAttendance();
 }
@@ -552,7 +532,7 @@ function renderAttendance() {
     btn.closest("th")?.setAttribute("aria-sort", sorted ? (dir === "asc" ? "ascending" : "descending") : "none");
   });
 
-  const activeFilters = ["f-status", "f-shift", "f-source", "f-dept"].filter(id => document.getElementById(id).value).length;
+  const activeFilters = ["f-status", "f-source", "f-dept"].filter(id => document.getElementById(id).value).length;
   const fc = document.getElementById("filter-count");
   fc.textContent = activeFilters;
   fc.classList.toggle("hidden", activeFilters === 0);
@@ -571,7 +551,6 @@ function renderAttendance() {
       </td>
       <td class="whitespace-nowrap">${fmtDate(a.work_date, true)}</td>
       <td>${statusBadge(a.status)}</td>
-      <td class="whitespace-nowrap">${shiftBadge(a.shift_code)}</td>
       <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(a.regular_hours)} jam</td>
       <td class="text-right tabular-nums whitespace-nowrap ${ot > 0 ? "font-semibold text-emerald-700" : "text-slate-400"}">
         ${a.source === "SCM_SYNC" ? '<span class="badge badge-blue mr-1" title="Hasil sinkron SCM (Kelompok 8)">SCM</span>' : ""}${ot > 0 ? "+" : ""}${fmtHours(ot)} jam
@@ -583,7 +562,7 @@ function renderAttendance() {
         </button>
       </td>
     </tr>`;
-  }).join("") : emptyRow(8, "Tidak ada data kehadiran yang cocok dengan filter.");
+  }).join("") : emptyRow(7, "Tidak ada data kehadiran yang cocok dengan filter.");
 
   const allChecked = rows.length > 0 && rows.every(a => state.selected.has(a.id));
   document.getElementById("check-all").checked = allChecked;
@@ -630,7 +609,6 @@ async function applyBulkStatus(btn) {
           employee_id: a.employee_id,
           work_date: a.work_date,
           status,
-          shift_code: a.shift_code || "SHIFT_1",
           regular_hours: present ? (Number(a.regular_hours) > 0 ? Number(a.regular_hours) : 8) : 0,
           overtime_hours: present ? Number(a.overtime_hours || 0) : 0,
           note: a.note || "",
@@ -659,10 +637,10 @@ function toggleAll(checked) {
 function exportAttendanceCsv() {
   const rows = state.selected.size ? state.attendance.filter(a => state.selected.has(a.id)) : state.visible;
   if (!rows.length) return showToast("Tidak ada baris untuk diunduh", "info");
-  const header = ["tanggal", "kode", "nama", "departemen", "status", "shift", "jam_reguler", "jam_lembur", "sumber", "catatan"];
+  const header = ["tanggal", "kode", "nama", "departemen", "status", "jam_reguler", "jam_lembur", "sumber", "catatan"];
   const cell = v => `"${String(v ?? "").replaceAll('"', '""')}"`;
   const lines = [header.join(",")].concat(rows.map(a =>
-    [a.work_date, a.employee_code, a.full_name, a.department_name, a.status, a.shift_code || "SHIFT_1", a.regular_hours, a.overtime_hours, a.source, a.note].map(cell).join(",")
+    [a.work_date, a.employee_code, a.full_name, a.department_name, a.status, a.regular_hours, a.overtime_hours, a.source, a.note].map(cell).join(",")
   ));
   const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
   const link = document.createElement("a");
@@ -720,7 +698,6 @@ function openAttendanceModal(id) {
   document.getElementById("att-date").value = a ? a.work_date : (document.getElementById("f-date").value || `${PERIOD}-17`);
   document.getElementById("att-date").readOnly = !!a;
   document.getElementById("att-status").value = a ? a.status : "HADIR";
-  document.getElementById("att-shift").value = a ? (a.shift_code || "SHIFT_1") : "SHIFT_1";
   document.getElementById("att-reg").value = a ? a.regular_hours : 8;
   document.getElementById("att-ot").value = a ? a.overtime_hours : 0;
   document.getElementById("att-note").value = a ? (a.note || "") : "";
@@ -736,7 +713,6 @@ async function submitAttendance(ev) {
         employee_id: Number(document.getElementById("att-emp").value),
         work_date: document.getElementById("att-date").value,
         status: document.getElementById("att-status").value,
-        shift_code: document.getElementById("att-shift").value,
         regular_hours: Number(document.getElementById("att-reg").value),
         overtime_hours: Number(document.getElementById("att-ot").value),
         note: document.getElementById("att-note").value.trim(),

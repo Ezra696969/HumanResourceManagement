@@ -8,6 +8,11 @@ class TokenRequest(BaseModel):
     client_secret: str = Field(..., examples=["secret-kel7-crm"])
 
 
+class ThemeSwitchRequest(BaseModel):
+    theme_key: Literal["software", "manufaktur", "telekomunikasi"]
+    preserve_partners: bool = True
+
+
 class EmployeeCreate(BaseModel):
     employee_code: Optional[str] = Field(default=None, description="Kosongkan untuk generate otomatis (EMP-xxx)")
     full_name: str = Field(..., min_length=2)
@@ -17,7 +22,6 @@ class EmployeeCreate(BaseModel):
     position_title: str = Field(..., min_length=2)
     employment_type: Literal["TETAP", "KONTRAK", "MAGANG"] = "TETAP"
     integration_role: Literal["INTERNAL", "CRM_SALES", "SCM_OPS", "FINANCE"] = "INTERNAL"
-    labor_category: Optional[Literal["DIRECT_LABOR", "INDIRECT_LABOR", "COMMERCIAL_SALES"]] = None
     status: Literal["AKTIF", "CUTI", "NONAKTIF"] = "AKTIF"
     join_date: str = "2026-11-01"
     base_salary: int = Field(..., ge=0)
@@ -38,7 +42,6 @@ class EmployeeUpdate(BaseModel):
     position_title: Optional[str] = None
     employment_type: Optional[Literal["TETAP", "KONTRAK", "MAGANG"]] = None
     integration_role: Optional[Literal["INTERNAL", "CRM_SALES", "SCM_OPS", "FINANCE"]] = None
-    labor_category: Optional[Literal["DIRECT_LABOR", "INDIRECT_LABOR", "COMMERCIAL_SALES"]] = None
     status: Optional[Literal["AKTIF", "CUTI", "NONAKTIF"]] = None
     base_salary: Optional[int] = Field(default=None, ge=0)
     fixed_allowance: Optional[int] = Field(default=None, ge=0)
@@ -63,7 +66,6 @@ class AttendanceCreate(BaseModel):
     employee_id: int
     work_date: str
     status: Literal["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "CUTI", "ALPHA"] = "HADIR"
-    shift_code: Literal["SHIFT_1", "SHIFT_2", "SHIFT_3"] = "SHIFT_1"
     regular_hours: float = Field(default=8.0, ge=0)
     overtime_hours: float = Field(default=0.0, ge=0)
     note: str = ""
@@ -113,15 +115,6 @@ class ApplicantStageUpdate(BaseModel):
 class PayrollGenerateRequest(BaseModel):
     period: str = Field(..., pattern=r"^\d{4}-\d{2}$", examples=["2026-11"])
     sync_external: bool = True
-
-
-class BonusGenerateRequest(BaseModel):
-    period: str = Field(..., pattern=r"^\d{4}-\d{2}$", examples=["2026-11"])
-    sync_external: bool = True
-
-
-class BonusKpiUpdateRequest(BaseModel):
-    kpi_score: int = Field(..., ge=0, le=100)
 
 
 class PaymentCallbackRequest(BaseModel):

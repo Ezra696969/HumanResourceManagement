@@ -1,14 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
-<!-- Outbound Partner Ngrok Connections -->
+<div class="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-900">
+  <div class="font-bold mb-1">💡 Mode Adaptif Lintas Kelompok (Siap Disambungkan ke Server Asli Kel. 2, 7, 8)</div>
+  <p class="text-xs leading-relaxed">
+    Saat ini URL default mengarah ke <b>3 Mock Server lokal</b> (Port 5001, 5002, 5003). Setelah diskusi dengan Kelompok 2, 7, dan 8,
+    cukup ubah <b>Base URL</b> (misal URL <code>ngrok</code> atau hosting mereka), metode <b>Auth</b>, path <b>Endpoints</b>, dan <b>Field Mapping</b> di bawah ini tanpa mengubah kode program HRM.
+  </p>
+</div>
+
+<!-- Outbound Partner Adapters -->
 <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h3 class="font-bold text-slate-900">1. Koneksi Mitra Lintas Divisi (Ngrok)</h3>
-      <p class="text-xs text-slate-500">Koneksi terintegrasi tetap melalui endpoint ngrok untuk Keuangan (Kel. 2), CRM (Kel. 7), dan SCM (Kel. 8)</p>
+      <h3 class="font-bold text-slate-900">1. Konfigurasi Outbound Partner Adapter (HRM memanggil Kel. 2, 7, 8)</h3>
+      <p class="text-xs text-slate-500">Sesuaikan alamat server, kredensial, dan pemetaan field JSON mitra</p>
     </div>
     <button onclick="pingAllPartners()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold">
-      Uji Ping Semua Partner
+      🔄 Uji Ping Semua Partner
     </button>
   </div>
   <div id="partner-cards" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
@@ -29,7 +37,7 @@
       </select>
       <input id="preview-period" value="2026-11" placeholder="YYYY-MM" class="w-24 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
       <button onclick="loadPartnerPreview()" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">
-        Muat Data (10 Baris Awal)
+        🔄 Muat Data (10 Baris Awal)
       </button>
     </div>
   </div>
@@ -144,23 +152,52 @@
   </div>
 </div>
 
-<!-- Modal Ubah URL Ngrok Mitra -->
-<div id="ngrok-url-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+<!-- Modal Edit Partner Config -->
+<div id="partner-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
     <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-      <h3 class="font-bold text-lg" id="pm-title">Ubah URL Ngrok Mitra</h3>
-      <button onclick="closeModal('ngrok-url-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      <h3 class="font-bold text-lg" id="pm-title">Edit Konfigurasi Adapter</h3>
+      <button onclick="closeModal('partner-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
     </div>
-    <form onsubmit="saveNgrokUrl(event)" class="space-y-3 text-sm">
+    <form onsubmit="savePartnerConfig(event)" class="space-y-3 text-sm">
       <input type="hidden" id="pm-key" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Base URL Mitra (tanpa trailing slash)</label>
+          <input id="pm-url" required placeholder="https://xxxx.ngrok-free.app" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Metode Autentikasi</label>
+          <select id="pm-auth" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+            <option value="OAUTH_BEARER">OAUTH_BEARER (POST /oauth/token)</option>
+            <option value="API_KEY">API_KEY (Header Custom)</option>
+            <option value="NONE">NONE (Tanpa Auth)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Token Endpoint / Header Name</label>
+          <input id="pm-token-ep" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Client ID (atau API Key Header)</label>
+          <input id="pm-cid" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Client Secret / API Key Value</label>
+          <input id="pm-csec" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
+        </div>
+      </div>
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">URL Ngrok Mitra (tanpa trailing slash)</label>
-        <input id="pm-url" type="url" required placeholder="https://xxxx.ngrok-free.app" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs" />
-        <p class="text-[11px] text-slate-500 mt-1">Kredensial, endpoint kontrak, dan pemetaan field tersimpan tetap dipertahankan.</p>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Endpoints Mapping (JSON)</label>
+        <textarea id="pm-endpoints" rows="4" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs"></textarea>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Field Mapping Adapter (JSON)</label>
+        <textarea id="pm-mapping" rows="4" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs"></textarea>
       </div>
       <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="closeModal('ngrok-url-modal')" class="px-4 py-2 border border-slate-300 rounded-lg">Batal</button>
-        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold">Simpan URL Ngrok</button>
+        <button type="button" onclick="closeModal('partner-modal')" class="px-4 py-2 border border-slate-300 rounded-lg">Batal</button>
+        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold">Simpan Konfigurasi</button>
       </div>
     </form>
   </div>
@@ -224,9 +261,9 @@ function renderPartnerCards() {
           <div class="text-[11px] text-slate-500 mt-1">Auth: <b>${esc(p.auth_type)}</b> · Client: <code>${esc(p.client_id || "-")}</code></div>
         </div>
         <div class="flex gap-2 pt-2 border-t border-slate-200">
-          <button onclick="selectPartnerPreview('${esc(p.partner_key)}')" class="flex-1 py-1.5 text-xs bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-semibold">Lihat Data</button>
+          <button onclick="selectPartnerPreview('${esc(p.partner_key)}')" class="flex-1 py-1.5 text-xs bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-semibold">📊 Lihat Data</button>
           <button onclick="pingSingle('${esc(p.partner_key)}')" class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg hover:bg-slate-100 font-semibold">Ping</button>
-          <button onclick="openNgrokModal('${esc(p.partner_key)}')" class="px-2.5 py-1.5 text-xs bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold">Ubah URL Ngrok</button>
+          <button onclick="openPartnerModal('${esc(p.partner_key)}')" class="px-2.5 py-1.5 text-xs bg-slate-900 text-white rounded-lg hover:bg-slate-800 font-semibold">Edit Adapter</button>
         </div>
       </div>
     `;
@@ -265,7 +302,7 @@ async function loadPartnerPreview(partnerKey) {
     banner.innerHTML = `
       <div class="border ${badgeCls} rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <span><b>${esc(res.group_label)} — ${esc(res.partner_name)}</b> (<code class="text-[11px]">${esc(res.base_url)}</code>)</span>
-        <span>${res.success ? "Data live berhasil diambil" : esc(res.error || "Data belum tersedia")}</span>
+        <span>${res.success ? "✅ Data live berhasil diambil" : "⚠️ " + esc(res.error || "Data belum tersedia")}</span>
       </div>
     `;
 
@@ -306,43 +343,58 @@ async function loadPartnerPreview(partnerKey) {
   }
 }
 
-function openNgrokModal(key) {
+function openPartnerModal(key) {
   const p = PARTNERS.find(x => x.partner_key === key);
   if (!p) return;
   document.getElementById("pm-key").value = p.partner_key;
-  document.getElementById("pm-title").textContent = `URL Ngrok: ${p.group_label} (${p.partner_name})`;
+  document.getElementById("pm-title").textContent = `Adapter: ${p.group_label} (${p.partner_name})`;
   document.getElementById("pm-url").value = p.base_url;
-  openModal("ngrok-url-modal");
+  document.getElementById("pm-auth").value = p.auth_type;
+  document.getElementById("pm-token-ep").value = p.token_endpoint;
+  document.getElementById("pm-cid").value = p.auth_type === "API_KEY" ? p.api_key_header : p.client_id;
+  // Kredensial tidak pernah dikirim ke browser; kosong = pertahankan nilai tersimpan.
+  document.getElementById("pm-csec").value = "";
+  document.getElementById("pm-csec").placeholder = p.client_secret_set || p.api_key_value_set
+    ? "Tersimpan; isi hanya untuk mengganti" : "Belum diatur";
+  document.getElementById("pm-endpoints").value = JSON.stringify(p.endpoints, null, 2);
+  document.getElementById("pm-mapping").value = JSON.stringify(p.field_mapping, null, 2);
+  openModal("partner-modal");
 }
 
-async function saveNgrokUrl(ev) {
+async function savePartnerConfig(ev) {
   ev.preventDefault();
   const key = document.getElementById("pm-key").value;
-  const p = PARTNERS.find(x => x.partner_key === key);
-  if (!p) return;
-  const nextUrl = document.getElementById("pm-url").value.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//i.test(nextUrl)) {
-    showToast("URL ngrok harus diawali http:// atau https://", "error");
+  const authType = document.getElementById("pm-auth").value;
+  let endpoints, mapping;
+  try {
+    endpoints = JSON.parse(document.getElementById("pm-endpoints").value);
+    mapping = JSON.parse(document.getElementById("pm-mapping").value);
+  } catch {
+    showToast("Format JSON Endpoints atau Field Mapping tidak valid!", "error");
     return;
   }
+
+  const cidVal = document.getElementById("pm-cid").value.trim();
+  const csecVal = document.getElementById("pm-csec").value.trim();
+
   try {
     await apiFetch(`/api/v1/integration/partners/${key}`, {
       method: "PUT",
       body: JSON.stringify({
-        base_url: nextUrl,
-        auth_type: p.auth_type,
-        token_endpoint: p.token_endpoint,
-        client_id: p.client_id,
-        client_secret: "",
-        api_key_header: p.api_key_header,
-        api_key_value: "",
-        endpoints: p.endpoints,
-        field_mapping: p.field_mapping,
+        base_url: document.getElementById("pm-url").value.trim(),
+        auth_type: authType,
+        token_endpoint: document.getElementById("pm-token-ep").value.trim(),
+        client_id: authType === "API_KEY" ? "" : cidVal,
+        client_secret: authType === "API_KEY" ? "" : csecVal,
+        api_key_header: authType === "API_KEY" ? (cidVal || "X-API-Key") : "X-API-Key",
+        api_key_value: authType === "API_KEY" ? csecVal : "",
+        endpoints,
+        field_mapping: mapping,
         is_active: true,
       }),
     });
-    closeModal("ngrok-url-modal");
-    showToast(`URL ngrok ${p.group_label} disimpan`);
+    closeModal("partner-modal");
+    showToast(`Adapter ${key} disimpan`);
     await loadPartners();
   } catch (err) {
     showToast(err.message, "error");
