@@ -97,6 +97,20 @@ def hrm_client(tmp_path, monkeypatch):
     test_db = tmp_path / "test_hrm.db"
     monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
     monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
+    for env_key in (
+        "KEUANGAN_BASE_URL", "CRM_BASE_URL", "SCM_BASE_URL",
+        "KEUANGAN_API_KEY", "CRM_API_KEY", "SCM_API_KEY",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.setenv("KEUANGAN_CLIENT_ID", "hrm-kel12")
+    monkeypatch.setenv("KEUANGAN_CLIENT_SECRET", "demo")
+    monkeypatch.setenv("CRM_CLIENT_ID", "hrm_kel12")
+    monkeypatch.setenv("CRM_CLIENT_SECRET", "rahasia-hrm-ke-crm")
+    monkeypatch.setenv("SCM_CLIENT_ID", "hrm_kel12")
+    monkeypatch.setenv("SCM_CLIENT_SECRET", "rahasia-hrm-ke-scm")
+    monkeypatch.setenv("HRM_INBOUND_KEUANGAN_SECRET", "secret-kel2-keuangan")
+    monkeypatch.setenv("HRM_INBOUND_CRM_SECRET", "secret-kel7-crm")
+    monkeypatch.setenv("HRM_INBOUND_SCM_SECRET", "secret-kel8-scm")
     ACTIVE_TOKENS.clear()
     _OUTBOUND_TOKEN_CACHE.clear()
     reset_mock_state()
@@ -147,11 +161,11 @@ def test_all_web_pages_render_200(hrm_client: TestClient):
             assert "Generate Payroll" not in resp.text
 
 
-def test_ngrok_partner_url_update_and_reseed_preserves_custom_url(hrm_client: TestClient):
+def test_ngrok_partner_url_update_and_reseed_preserves_custom_url(hrm_client: TestClient, monkeypatch):
     partners = hrm_client.get("/api/v1/integration/partners").json()
     crm = next(p for p in partners if p["partner_key"] == "crm")
     scm = next(p for p in partners if p["partner_key"] == "scm")
-    assert scm["base_url"] == "https://untie-strained-landscape.ngrok-free.dev"
+    assert scm["base_url"] == "http://127.0.0.1:5003"
 
     upd = hrm_client.put(
         "/api/v1/integration/partners/crm",
@@ -174,6 +188,11 @@ def test_ngrok_partner_url_update_and_reseed_preserves_custom_url(hrm_client: Te
     partners_after = hrm_client.get("/api/v1/integration/partners").json()
     crm_after = next(p for p in partners_after if p["partner_key"] == "crm")
     assert crm_after["base_url"] == "https://crm-custom.ngrok-free.app"
+
+    monkeypatch.setenv("SCM_BASE_URL", "https://scm-env.ngrok-free.dev")
+    seed_database(preserve_partners=True, db_path=cfg.HRM_DB_PATH)
+    scm_after = next(p for p in hrm_client.get("/api/v1/integration/partners").json() if p["partner_key"] == "scm")
+    assert scm_after["base_url"] == "https://scm-env.ngrok-free.dev"
 def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     # Tanpa token -> 401
     assert hrm_client.get("/api/v1/external/employees").status_code == 401
