@@ -476,7 +476,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         # H8: Sisa anggaran CC-300 awal 150.000.000 IDR
         rem = hrm_client.get("/api/v1/budgets/CC-300/remaining?period=2026-11")
         assert rem.status_code == 200
-        assert rem.json()["remaining_minor"] == 150_000_000
+        assert rem.json()["remaining_minor"] == 15_000_000_000
         assert rem.json()["currency"] == "IDR"
 
         # H1 Insufficient budget -> 422 BUDGET_INSUFFICIENT & tanpa reservasi sebagian
@@ -496,7 +496,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         assert res_over.status_code == 422
         assert res_over.json()["error"]["code"] == "BUDGET_INSUFFICIENT"
         rem_after_over = hrm_client.get("/api/v1/budgets/CC-300/remaining?period=2026-11").json()
-        assert rem_after_over["remaining_minor"] == 150_000_000
+        assert rem_after_over["remaining_minor"] == 15_000_000_000
 
         # H1 Pending approval (> 100jt dan <= 150jt)
         mr_pend = hrm_client.post(
@@ -522,7 +522,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         assert res_ok.status_code == 200
         assert res_ok.json()["finance_budget_status"] == "APPROVED"
         rem_after_mr1 = hrm_client.get("/api/v1/budgets/CC-300/remaining?period=2026-11").json()
-        assert rem_after_mr1["remaining_minor"] == 150_000_000 - 13_000_000
+        assert rem_after_mr1["remaining_minor"] == 15_000_000_000 - 1_300_000_000
 
         # H6 Total mismatch langsung ke Mock Keuangan -> 422 PAYROLL_TOTAL_MISMATCH
         fin_tok = requests.post(
@@ -538,10 +538,10 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
                 "period": "2026-11",
                 "currency": "IDR",
                 "total_employees": 1,
-                "total_gross_minor": 10_000_000,
-                "total_deductions_minor": 500_000,
-                "total_net_minor": 9_500_000,
-                "lines": [{"employee_code": "EMP-001", "cost_center": "CC-100", "gross_salary_minor": 10_000_000, "net_salary_minor": 9_000_000}],
+                "total_gross_minor": 1_000_000_000,
+                "total_deductions_minor": 50_000_000,
+                "total_net_minor": 950_000_000,
+                "lines": [{"employee_code": "EMP-001", "cost_center": "CC-100", "gross_salary_minor": 1_000_000_000, "net_salary_minor": 900_000_000}],
             },
             timeout=5,
         )
@@ -572,7 +572,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
 
         # Reservasi anggaran periode 2026-11 dilepas saat PayrollAccrual diposting
         rem_released = hrm_client.get("/api/v1/budgets/CC-300/remaining?period=2026-11").json()
-        assert rem_released["remaining_minor"] == 150_000_000
+        assert rem_released["remaining_minor"] == 15_000_000_000
 
         # H4 & H7: Callback FAILED -> tetap SENT_TO_FINANCE, idempotent replay -> 200, conflict -> 409
         cb_tok = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
@@ -704,7 +704,7 @@ def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_clie
         rem = hrm_client.get("/api/v1/budgets/CC-300/remaining?period=2026-11")
         assert rem.status_code == 200
         assert rem.json()["cost_center"] == "WH-01"
-        assert rem.json()["remaining_minor"] == 300_000_000
+        assert rem.json()["remaining_minor"] == 30_000_000_000
 
         mrs = hrm_client.get("/api/v1/manpower-requests").json()
         mr1 = next(m for m in mrs if m["request_code"] == "MR-2026-001")
@@ -726,7 +726,7 @@ def test_keuangan_real_contract_compatibility_alpha_and_cost_center_map(hrm_clie
         sent_lines = posted["rincian"]
         assert len(sent_lines) >= 8
         sent_emp7 = next(line for line in sent_lines if line["employee_code"] == "EMP-007")
-        assert sent_emp7["absent_deduction_minor"] == local_emp7["absent_deduction"]
+        assert sent_emp7["absent_deduction_minor"] == local_emp7["absent_deduction"] * 100
         assert all(
             line["gross_salary_minor"] == line["net_salary_minor"] + line["tax_pph21_minor"] + line["bpjs_deduction_minor"] + line["absent_deduction_minor"]
             for line in sent_lines

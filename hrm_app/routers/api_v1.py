@@ -427,6 +427,11 @@ def external_payment_callback(
         # Kontrak H4: FAILED tidak mengembalikan status SENT_TO_FINANCE/POSTED ke FINAL
         new_status = "PAID" if effective_status == "PAID" else run["status"]
         note_text = payload.note or f"Callback Keuangan: PaymentStatus={effective_status}"
+        if payload.amount_minor is not None and payload.amount_minor != int(run["total_net"]) * 100:
+            note_text += (
+                f" Perhatian: amount_minor mismatch (tercatat={int(run['total_net']) * 100}, "
+                f"payload={payload.amount_minor})."
+            )
         conn.execute(
             """
             UPDATE payroll_runs

@@ -360,10 +360,10 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
     fmap_cfg = partner_cfg["field_mapping"]
     lines = []
     for it in items:
-        net = int(it["net_salary"])
-        tax = int(it["tax_pph21"])
-        bpjs = int(it["bpjs_deduction"])
-        absent = int(it["absent_deduction"])
+        net = int(it["net_salary"]) * 100
+        tax = int(it["tax_pph21"]) * 100
+        bpjs = int(it["bpjs_deduction"]) * 100
+        absent = int(it["absent_deduction"]) * 100
         earned_gross = net + tax + bpjs  # bruto setelah potongan absen (= beban gaji di Keuangan)
         lines.append({
             "employee_code": it["employee_code"],
@@ -371,10 +371,10 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
             "department_code": it.get("department_code", ""),
             "department_name": it["department_name"],
             "cost_center": _map_cost_center(it.get("cost_center", "CC-100"), fmap_cfg),
-            "base_salary_minor": int(it["base_salary"]),
-            "fixed_allowance_minor": int(it["fixed_allowance"]),
-            "overtime_pay_minor": int(it["overtime_pay"]),
-            "crm_commission_minor": int(it["crm_commission"]),
+            "base_salary_minor": int(it["base_salary"]) * 100,
+            "fixed_allowance_minor": int(it["fixed_allowance"]) * 100,
+            "overtime_pay_minor": int(it["overtime_pay"]) * 100,
+            "crm_commission_minor": int(it["crm_commission"]) * 100,
             "tax_pph21_minor": tax,
             "bpjs_deduction_minor": bpjs,
             "absent_deduction_minor": absent,
@@ -532,7 +532,7 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
     partner_cfg = _get_partner("keuangan")
     mapped_cc = _map_cost_center(manpower_req.get("cost_center") or "CC-300", partner_cfg["field_mapping"])
     period = manpower_req.get("period") or DEFAULT_PERIOD
-    amount_minor = int(manpower_req["headcount"]) * int(manpower_req["estimated_salary"])
+    amount_minor = int(manpower_req["headcount"]) * int(manpower_req["estimated_salary"]) * 100
     payload = {
         "manpower_request_id": manpower_req["request_code"],
         "request_code": manpower_req["request_code"],
@@ -540,7 +540,7 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
         "department_code": manpower_req.get("department_code") or "",
         "period": period,
         "headcount": int(manpower_req["headcount"]),
-        "estimated_salary_minor": int(manpower_req["estimated_salary"]),
+        "estimated_salary_minor": int(manpower_req["estimated_salary"]) * 100,
         "amount_minor": amount_minor,
         "currency": "IDR",
         "requester_system": manpower_req["requester_system"],
@@ -569,15 +569,20 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
     raw_status = str(data.get("status") or "").upper()
     if raw_status in ("APPROVED", "PENDING_APPROVAL", "REJECTED"):
         new_status = raw_status
+    elif code == 202 or raw_status == "PENDING":
+        new_status = "PENDING_APPROVAL"
     else:
         approved = bool(data.get(fmap.get("approved_field", "approved"), False))
         new_status = "APPROVED" if approved else "REJECTED"
-    fin_ref = str(
-        data.get(fmap.get("reference_field", "finance_ref"))
-        or data.get("reservation_id")
-        or data.get("id")
-        or f"BGT-{manpower_req['request_code']}"
-    )
+    if (code == 202 or raw_status == "PENDING") and data.get("approval_id"):
+        fin_ref = f"APR-{data['approval_id']}"
+    else:
+        fin_ref = str(
+            data.get(fmap.get("reference_field", "finance_ref"))
+            or data.get("reservation_id")
+            or data.get("id")
+            or f"BGT-{manpower_req['request_code']}"
+        )
 
     with db_session() as conn:
         conn.execute(
