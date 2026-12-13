@@ -1,124 +1,121 @@
-# Sistem HRM Terintegrasi — Kelompok 12 (Final Project UAS IAK)
+# Sistem HRM Terintegrasi — PT Panata Jaya Mandiri (Kelompok 12)
 
-Proyek ini berfokus penuh pada pengembangan **Sistem Human Resource Management (HRM — Kelompok 12)** untuk studi kasus manufaktur **PT Panata Jaya Mandiri** yang selaras dengan **kontrak API kanonik 4 divisi** bersama **Kelompok 2 (Keuangan)**, **Kelompok 7 (CRM)**, dan **Kelompok 8 (SCM)**.
+Aplikasi **Human Resource Management (HRM — Kelompok 12)** untuk perusahaan manufaktur komponen otomotif & OEM **PT Panata Jaya Mandiri**, dengan antarmuka **Pangong Admin UI** (*Light/Dark Mode Toggle Switch*), inisialisasi awal yang bersih **tanpa data sintetis** (hanya akun operator dan struktur dasar 5 departemen), serta integrasi REST API kanonik 4 divisi bersama **Kelompok 2 (Keuangan)**, **Kelompok 7 (CRM)**, dan **Kelompok 8 (SCM)** melalui `ngrok` atau *hosting* HTTPS.
 
-- **Live Online Portal (24/7 Railway):** https://hrm-panata-jaya-mandiri.up.railway.app
-- **Swagger / OpenAPI Docs:** https://hrm-panata-jaya-mandiri.up.railway.app/docs
 - **GitHub Organisasi (Grup Manufaktur):** https://github.com/Integrasi-Aplikasi-Korporasi-Manufaktur/HRM-Manufaktur
 - **GitHub Personal Mirror:** https://github.com/Ezra696969/HumanResourceManagement
 
-Selama belum ada kesepakatan deployment akhir dengan server masing-masing kelompok mitra, proyek ini menyertakan **3 Simulator Kasar (Mock Servers)** pada port terpisah maupun terpadu di `/mock/keuangan/`, `/mock/crm/`, dan `/mock/scm/` sehingga seluruh alur integrasi REST API dua arah dapat diuji secara nyata sejak sekarang.
+---
+
+## Konfigurasi Environment (`.env`)
+
+URL mitra dan kredensial OAuth tidak ditanam di kode sumber (*hardcoded*), melainkan dibaca dari variabel *environment* atau berkas `.env` lokal saat server dijalankan:
+
+1. Salin berkas templat `.env.example` menjadi `.env` (`.env` otomatis diabaikan oleh `.gitignore` dan tidak ikut ter-*commit*).
+2. Isi variabel berikut pada `.env` sesuai konfigurasi divisi Anda:
+   - `KEUANGAN_BASE_URL`, `KEUANGAN_CLIENT_ID`, `KEUANGAN_CLIENT_SECRET`, `KEUANGAN_API_KEY`
+   - `CRM_BASE_URL`, `CRM_CLIENT_ID`, `CRM_CLIENT_SECRET`, `CRM_API_KEY`
+   - `SCM_BASE_URL`, `SCM_CLIENT_ID`, `SCM_CLIENT_SECRET`, `SCM_API_KEY`
+   - `HRM_INBOUND_KEUANGAN_SECRET`, `HRM_INBOUND_CRM_SECRET`, `HRM_INBOUND_SCM_SECRET` (kredensial saat divisi mitra memanggil `POST /oauth/token` di HRM)
 
 ---
 
-## Arsitektur Port & Layanan
+## Cara Menjalankan Lokal
 
-| Layanan | Kelompok | Port Default | Keterangan |
-| :--- | :--- | :---: | :--- |
-| **Sistem HRM (UTAMA)** | **Kelompok 12** | `5000` | Web UI lengkap + REST API Provider + OpenAPI `/docs` + SQLite (14 tabel) |
-| Mock Keuangan (Kasar) | Simulasi Kel. 2 | `5001` | Endpoint kanonik `POST /v1/budget-reservations`, `GET /v1/budgets/{cost_center}/remaining`, `POST /v1/payroll-accruals`, `GET /v1/payroll-accruals/{run_id}`, validasi `422`/`409`, & callback `PaymentStatus` (`PAID`/`FAILED`) |
-| Mock CRM (Kasar) | Simulasi Kel. 7 | `5002` | Menyediakan data komisi sales & menarik daftar sales dari HRM |
-| Mock SCM (Kasar) | Simulasi Kel. 8 | `5003` | Menyediakan lembur operasional, kirim manpower request, & tarik staf ops |
-
----
-
-## Cara Menjalankan
-
-1. Pastikan Python 3.10+ sudah terpasang (`pip install -r requirements.txt` jika belum).
-2. Jalankan keempat server sekaligus dengan satu perintah:
+1. Pastikan Python 3.10+ terpasang, lalu instal dependensi:
    ```bash
-   python jalankan_semua.py
+   pip install -r requirements.txt
    ```
-   *(Atau klik ganda `jalankan_semua.bat` di Windows).*
-3. Buka browser:
-   - **Aplikasi HRM Utama (Kelompok 12):** http://127.0.0.1:5000
-   - **Dokumentasi Interaktif API (Swagger):** http://127.0.0.1:5000/docs
-   - Mock Keuangan (Kel. 2): http://127.0.0.1:5001
-   - Mock CRM (Kel. 7): http://127.0.0.1:5002
-   - Mock SCM (Kel. 8): http://127.0.0.1:5003
+2. Salin `.env.example` menjadi `.env` dan sesuaikan URL `ngrok` serta *secret* masing-masing mitra.
+3. Jalankan server aplikasi HRM:
+   ```bash
+   python -m uvicorn hrm_app.main:app --host 0.0.0.0 --port 5000
+   ```
+4. Buka di browser:
+   - **Dashboard UI HRM:** http://127.0.0.1:5000
+   - **Swagger / OpenAPI Docs:** http://127.0.0.1:5000/docs
+5. Untuk menghubungkan API dengan laptop divisi lain, ekspos port `5000` dengan `ngrok`:
+   ```bash
+   ngrok http 5000
+   ```
 
 ---
 
 ## Login Operator
 
-Seluruh halaman UI dan API internal (`/api/v1/*`, termasuk Integration Hub) memerlukan sesi
-operator. Tanpa sesi, halaman diarahkan ke `/login` dan API menjawab `401 UNAUTHORIZED`.
-Endpoint mitra (`/api/v1/external/*`, `/oauth/token`) dan `/health` tetap terbuka karena
-mitra memakai Bearer token, bukan sesi browser.
+Seluruh halaman UI dan API internal (`/api/v1/*`, termasuk Integration Hub) memerlukan sesi operator. Tanpa sesi, halaman diarahkan ke `/login` dan API menjawab `401 UNAUTHORIZED`. Endpoint mitra (`/api/v1/external/*`, `/oauth/token`) dan `/health` tetap terbuka karena mitra memakai *Bearer token*.
 
-Akun awal dibuat saat seed dari environment:
+Akun awal dibuat saat *seed* dari *environment*:
 
-| Variabel | Default | Isi |
-|---|---|---|
-| `HRM_UI_USERNAME` | `admin` | Username operator |
-| `HRM_UI_PASSWORD` | `hrm12345` | Password (disimpan sebagai hash scrypt di tabel `users`) |
+| Variabel | Default | Keterangan |
+| :--- | :--- | :--- |
+| `HRM_UI_USERNAME` | `admin` | Username operator UI |
+| `HRM_UI_PASSWORD` | `hrm12345` | Password (disimpan sebagai hash `scrypt` di tabel `users`) |
 
-Ganti keduanya sebelum dipakai di luar lokal. Sesi disimpan di memori proses dengan cookie
-`HttpOnly` + `SameSite=Lax` dan berlaku 8 jam; restart server menghapus semua sesi sehingga
-operator perlu login ulang.
+Ganti keduanya pada `.env` sebelum dijalankan di luar lokal. Sesi disimpan dengan cookie `HttpOnly` + `SameSite=Lax` dan berlaku 8 jam.
 
 ---
 
-## Fitur Utama HRM (Kelompok 12)
+## Fitur Utama HRM (Versi Final Pangong UI)
 
-1. **Multi-Tema Studi Kasus (1 Klik):** Melalui dropdown **Tema Studi Kasus** di kanan atas header, seluruh profil perusahaan, departemen, karyawan, sertifikasi, dan lowongan langsung menyesuaikan studi kasus **Software**, **Manufaktur**, atau **Telekomunikasi**.
-2. **Manajemen Karyawan, Cost Center & Gate K3:** CRUD karyawan, pengelompokan `integration_role` (`CRM_SALES`, `SCM_OPS`, `INTERNAL`, `FINANCE`), kode master `cost_center` (`CC-100`..`CC-500`), dan status validitas sertifikasi K3 (`k3_valid`, `k3_status`, `assignable`) untuk memblokir operator dengan sertifikat kedaluwarsa.
-3. **Absensi, Lembur & Cuti:** Input absensi harian, persetujuan cuti dengan pemotongan kuota otomatis, serta tombol **Tarik Lembur dari SCM**.
-4. **Rekrutmen, BudgetReservation & Auto-Onboarding:** Menerima permintaan SDM (internal maupun API SCM/CRM), tombol **Sisa Anggaran** (`GET /v1/budgets/{cost_center}/remaining`), tombol **Reservasi Budget** (`POST /v1/budget-reservations` dengan `Idempotency-Key`, status `APPROVED`/`PENDING_APPROVAL`/`REJECTED`, penolakan `422 BUDGET_INSUFFICIENT`), dan konversi otomatis kandidat `HIRED` menjadi karyawan aktif baru (`EMP-xxx`).
-5. **Payroll Engine (`PayrollAccrual`) & Slip Gaji Terproteksi:** Menghitung gaji pokok + tunjangan + lembur (Internal & SCM) + komisi sales (CRM) − potongan PPh21/BPJS/Alpha, validasi total baris (`422 PAYROLL_TOTAL_MISMATCH`), mengirim `PayrollAccrual` per `cost_center` (`POST /v1/payroll-accruals` dengan `Idempotency-Key`), menerima callback boundary `PaymentStatus` (`UNPAID`/`PAID`/`FAILED` dengan aturan `409 Conflict`), serta mengunci cetak **Slip Gaji Digital** hingga `PaymentStatus = PAID` (`422 PAYSLIP_NOT_PAID` sebelum lunas).
-6. **Integration Hub, `X-Request-ID` & Audit Log:** Mengedit URL (`localhost`, `ngrok`, maupun hosting) dan *field mapping* JSON, pelacakan header `X-Request-ID`, error envelope standar `{"error": {"code", "message", "request_id"}}`, mengelola `client_id` mitra, dan memantau *live audit log* Inbound/Outbound.
-
----
-
-## Cara Menyesuaikan Setelah Diskusi dengan Kel. 2, 7, 8
-
-Saat kelompok lain sudah memiliki aplikasi sendiri (misalnya via `ngrok` atau hosting):
-1. Buka **Integration Hub** di http://127.0.0.1:5000/integration.
-2. Klik **Edit Adapter** pada partner terkait (Keuangan / CRM / SCM).
-3. Ganti `Base URL`, sesuaikan `client_id`/`client_secret` atau `API Key`, dan ubah mapping path/nama *field* JSON bila berbeda.
-4. Matikan mock server yang sudah digantikan oleh server asli kelompok tersebut.
-5. Bagikan dokumen `docs/KONTRAK_API_HRM.md` kepada Kel. 2, 7, dan 8 agar mereka bisa memanggil API HRM.
+1. **Dashboard Eksekutif & Klasifikasi Tenaga Kerja 3-Jalur Manufaktur:** Memantau *headcount* per jalur **Direct Labor**, **Indirect Labor**, dan **Commercial Sales** pada setiap *cost center* (`CC-100`..`CC-500`), ringkasan kehadiran/shift, status rekrutmen, dan status payroll periode aktif.
+2. **Master Karyawan (Input Manual Penuh):** Pengelolaan data karyawan secara manual (kode karyawan, departemen, `integration_role`, `labor_category`, gaji pokok, tunjangan tetap, dan tarif lembur).
+3. **Absensi, Shift Pabrik & Cuti:** Pencatatan kehadiran harian beserta kode shift pabrik (**Shift 1** Rp 0, **Shift 2** Rp 35.000/hari, **Shift 3** Rp 60.000/hari), lembur internal, **Tarik Lembur dari SCM** (disimpan per tanggal bila SCM mengirim rincian harian), serta persetujuan cuti dengan pemotongan kuota otomatis. Cuti yang disetujui langsung tercatat sebagai `CUTI`/`SAKIT` di tabel absensi; jumlah hari dihitung dari hari kerja Senin–Jumat dan pengajuan yang tanggalnya bertabrakan ditolak (`409`). Tab **Kalender** menampilkan absensi bulanan per karyawan: hijau = masuk, kuning = cuti/sakit/izin, merah = alpha; arahkan kursor ke tanggal untuk keterangannya.
+4. **Rekrutmen, Cek Anggaran Keuangan & Auto-Onboarding:** Mengelola *Manpower Request* (internal maupun dari API SCM/CRM), memeriksa **Sisa Anggaran** (`GET /v1/budgets/{cost_center}/remaining`), mengajukan **Reservasi Budget** ke Keuangan (`POST /v1/budget-reservations` dengan `Idempotency-Key` dan guard `422`), hingga konversi kandidat `HIRED` menjadi karyawan aktif. `HIRED` ditolak bila anggaran belum `APPROVED` Keuangan (`409 BUDGET_NOT_APPROVED`) atau kuota *headcount* sudah penuh (`409 HEADCOUNT_FULL`), dan karyawan tidak diaktifkan sebelum data offering lengkap: gaji aktual, tanggal mulai kerja, bank, nomor rekening, NPWP, dan BPJS (`422 ONBOARDING_DATA_INCOMPLETE`).
+5. **Sistem Bonus 3-Jalur dengan Verifikasi Keuangan (`/bonus`):**
+   - **Opsi 1 — Bonus Kinerja / KPI:** Perhitungan berdasarkan *grade* dan skor KPI. Karyawan yang belum dinilai bernilai `0` (tidak dapat bonus KPI). KPI di bawah **70** wajib diberi catatan tindak lanjut (mis. coaching, pelatihan ulang, SP1) sebelum bonus bisa diajukan ke Keuangan.
+   - **Opsi 2 — Bonus Target CRM & SCM:** Sinkronisasi capaian komisi/deal CRM untuk jalur `COMMERCIAL_SALES` dan capaian jam lembur/output SCM untuk jalur `DIRECT_LABOR`.
+   - **Opsi 3 — Bonus Kehadiran (0-Alpha):** Rp 500.000 bila ada catatan hadir, 0 `ALPHA`, dan tidak sedang cuti/sakit/izin pada periode itu.
+   - **Persetujuan Keuangan:** HRM mengajukan `BudgetReservation` bonus per *cost center* (`POST /v1/budget-reservations`, kode `BON-YYYY-MM-<CC>`). Keuangan mengunci dana lalu memutuskan; keputusan yang masih `PENDING_APPROVAL` dikirim belakangan lewat callback `POST /api/v1/external/approvals/{id}` (`kind=BONUS_RESERVATION`). Bonus baru ikut *payroll* setelah semua *cost center* disetujui.
+6. **Payroll Engine & Slip Gaji Terproteksi:** Menghitung gaji pokok + tunjangan tetap + tunjangan shift (khusus non-sales) + lembur + bonus − potongan (PPh21/BPJS/Alpha). Gaji pokok & tunjangan diprorata menurut hari kerja untuk karyawan yang masuk atau keluar di tengah bulan (karyawan nonaktif tetap dibayar sampai `resign_date`). Bila SCM mengirim lembur seorang karyawan, lembur manual (`INTERNAL`) karyawan itu diabaikan agar tidak terhitung ganda. Sistem ini juga mengirim `PayrollAccrual` per *cost center* ke Keuangan (`POST /v1/payroll-accruals` dengan `Idempotency-Key` deterministik), menerima callback persetujuan/penolakan & `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`), serta mencatat status bayar **per karyawan**: callback boleh membawa `lines` [{`employee_code`, `payment_status`}] sehingga satu rekening yang gagal transfer hanya menahan karyawan itu (batch menjadi `PARTIAL_PAID`). **Slip Gaji Digital** terbit per karyawan setelah barisnya `PAID` (`422 PAYSLIP_NOT_PAID` sebelum lunas).
+7. **Integration Hub & Audit Log (`/integration`):** Memperbarui URL `ngrok` mitra melalui dialog **Ubah URL Ngrok**, melihat pratinjau langsung data Keuangan, mengelola `client_id` inbound (disimpan sebagai hash `scrypt` dengan pembatasan *scope*), serta memantau *audit log* Inbound/Outbound lengkap dengan `X-Request-ID`.
 
 ---
 
-## API
+## Keterbatasan Mockup (disengaja)
 
-Kontrak lengkap ada di `docs/KONTRAK_API_HRM.md`; kontrak lintas divisi di `../proposal-divisi/API-CONTRACT.md`. Endpoint eksternal memakai Bearer dari `POST /oauth/token`.
+Hal-hal berikut sengaja disederhanakan karena sistem ini purwarupa untuk tugas kuliah, bukan sistem produksi:
 
-Disediakan untuk mitra:
+- **PPh 21 & BPJS sederhana:** PPh 21 = 5% × (bruto − BPJS − PTKP Rp 4,5 jt) dan BPJS = 3% gaji pokok. Belum memakai skema TER (PP 58/2023), status PTKP per karyawan, maupun pemisahan iuran karyawan vs perusahaan.
+- **Upah lembur sederhana:** jam lembur × tarif per jam karyawan, belum memakai pengali 1,5×/2× PP 35/2021 dan batas jam lembur legal.
+- **Absensi diinput manual:** belum ada mesin fingerprint/RFID atau fitur *clock-in/clock-out*, jadi jam masuk-pulang aktual dan keterlambatan dicatat HR secara manual.
+- **Hari libur nasional belum dihitung:** hari kerja = Senin–Jumat (dipakai untuk prorata gaji dan jumlah hari cuti).
+- **Lembur SCM tanpa rincian harian:** bila SCM hanya mengirim total bulanan, total itu disimpan di hari kerja terakhir periode dengan catatan "rekap bulanan".
+- **Bonus target produksi memakai jam lembur:** disepakati tetap, mengikuti data yang tersedia dari SCM/CRM (belum memakai output produksi, OEE, atau *defect rate*).
+- **Satu akun super-admin:** belum ada pemisahan peran (HR Admin, Payroll Officer, Approver, Employee Self-Service). Penilai KPI di sistem adalah operator HRM, bukan atasan langsung.
+- **Token OAuth & sesi di memori:** hilang saat server restart. Untuk demo akhir HRM dijalankan lokal dan diekspos lewat **ngrok**.
+
+---
+
+## Ringkasan Kontrak API
+
+Dokumentasi kontrak lengkap tersedia di `docs/KONTRAK_API_HRM.md` dan `docs/Panduan_Fitur_dan_Integrasi_HRM_Kelompok12.pdf`. Endpoint eksternal memakai *Bearer token* dari `POST /oauth/token`.
+
+### Inbound (Disediakan HRM untuk Mitra)
 
 | Pemanggil | Endpoint | Fungsi |
-|---|---|---|
-| CRM, SCM | `GET /api/v1/external/employees?role=&status=&k3_valid=` | Staf aktif + `cost_center` + status K3 |
+| :--- | :--- | :--- |
+| CRM, SCM | `GET /api/v1/external/employees?role=&status=&k3_valid=` | Daftar staf aktif + `cost_center` + `labor_category` + `k3_valid` |
 | CRM, SCM | `GET /api/v1/external/employees/{employee_code}` | Profil satu karyawan |
-| CRM, SCM | `POST`, `GET /api/v1/external/manpower-requests` | Ajukan dan baca status permintaan SDM |
-| Keuangan | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | `UNPAID`/`PAID` dikirim Keuangan; skema juga menerima `FAILED`/`REJECTED`; hanya `PAID` menutup batch; hanya client `kel2_keuangan`, key `payroll-payment:{payment_id}` |
-| per mitra | `GET /api/v1/external/logs/summary`, `GET /health` | Ringkasan log integrasi **hanya trafik pemanggil** (partner lain tidak terlihat), health |
+| CRM, SCM | `POST`, `GET /api/v1/external/manpower-requests` | Pengajuan dan pemantauan status permintaan SDM |
+| Keuangan | `POST /api/v1/external/approvals/{approval_id}` | Callback keputusan approval/penolakan beserta alasan (`kind`: `PAYROLL_ACCRUAL`, `BUDGET_RESERVATION`, `BONUS_RESERVATION`) |
+| Keuangan | `POST /api/v1/external/payroll/{batch_code}/payment-callback` | Pembaruan `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`/`REJECTED`, khusus `kel2_keuangan`), opsional `lines` per karyawan |
+| per mitra | `GET /api/v1/external/logs/summary`, `GET /health` | Ringkasan log integrasi milik pemanggil & cek kesehatan layanan |
 
-Dipanggil HRM ke modul lain: Keuangan (`POST /v1/budget-reservations`, `GET /v1/budgets/{cost_center}/remaining`, `POST /v1/payroll-accruals`, `GET /v1/payroll-accruals/{run_id}`), CRM (`GET /v1/sales/komisi`), SCM (`GET /v1/operasional/lembur`).
+> **Catatan Kompatibilitas Kontrak:** Fitur UI sertifikasi K3 sudah dihapus dari tampilan HRM, namun atribut `k3_valid` pada endpoint eksternal tetap dipertahankan demi menjaga kompatibilitas kontrak API dengan SCM/CRM.
 
-## Menjalankan Automated Tests
+### Outbound (Dipanggil HRM ke Mitra)
+
+- **Keuangan:** `GET /v1/budgets/{cost_center}/remaining`, `POST /v1/budget-reservations`, `POST /v1/payroll-accruals`, `GET /v1/payroll-accruals/{run_id}`
+- **CRM:** `GET /v1/sales/komisi`
+- **SCM:** `GET /v1/operasional/lembur` (opsional `rincian`: [{`tanggal`, `jam`}] per karyawan)
+
+---
+
+## Automated Tests
+
+Jalankan seluruh pengujian otomatis (`pytest`) untuk memverifikasi alur UI, OAuth, idempotensi, bonus 3-jalur, shift pabrik, serta integrasi lintas divisi:
 
 ```bash
 pytest -v
 ```
-
----
-
-## Deploy Online 24/7 (Agar Bisa Diakses Teman Saat Laptop Mati)
-
-Repositori ini sudah dilengkapi `cloud_entry.py` yang menggabungkan **HRM Utama (`/`)** dan **3 Simulator Mitra (`/mock/keuangan/`, `/mock/crm/`, `/mock/scm/`)** ke dalam **1 port tunggal** sehingga langsung berjalan di layanan cloud gratis:
-
-* **Render.com (Paling Mudah & Gratis via GitHub — `render.yaml` siap pakai):**
-  1. Push folder ini ke repository GitHub baru.
-  2. Buka [Render](https://render.com) → **New +** → **Blueprint** (atau **Web Service**) → pilih repo GitHub tersebut.
-  3. Render otomatis membaca `render.yaml` (`uvicorn cloud_entry:app --host 0.0.0.0 --port $PORT`).
-  4. Setelah selesai, bagikan link `https://<nama-app>.onrender.com` ke teman sekelompok dan kelompok lain!
-     * HRM Utama: `https://<nama-app>.onrender.com/`
-     * Swagger API: `https://<nama-app>.onrender.com/docs`
-     * Mock Keuangan (Kel. 2): `https://<nama-app>.onrender.com/mock/keuangan/`
-     * Mock CRM (Kel. 7): `https://<nama-app>.onrender.com/mock/crm/`
-     * Mock SCM (Kel. 8): `https://<nama-app>.onrender.com/mock/scm/`
-* **Railway / Hugging Face Spaces (`Dockerfile` / `Procfile` siap pakai):** Cukup hubungkan repo GitHub yang sama.
-* **Vercel (`vercel.json` + `api/index.py` siap pakai):** Gunakan mode *Import Git Repository* di Vercel (catatan: di Vercel database SQLite tersimpan di `/tmp` sementara per sesi instance).
-

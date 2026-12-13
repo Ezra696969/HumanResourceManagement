@@ -10,7 +10,7 @@ from typing import Any, Optional
 import uvicorn
 from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from mocks.common_mock import call_hrm_endpoint, create_mock_app, get_root_prefix, render_rough_html
 
@@ -21,7 +21,7 @@ app, auth_dep = create_mock_app(
     expected_client_secret="demo",
 )
 
-AUTO_APPROVE_LIMIT_MINOR = 100_000_000
+AUTO_APPROVE_LIMIT_MINOR = 10_000_000_000
 PAYROLL_DISBURSEMENTS: dict[str, dict[str, Any]] = {}
 BUDGET_REQUESTS: list[dict[str, Any]] = []
 COST_CENTER_BUDGETS: dict[str, dict[str, int]] = {}
@@ -37,13 +37,13 @@ def reset_mock_state() -> None:
     AUTO_APPROVE_BUDGET["enabled"] = True
     COST_CENTER_BUDGETS.clear()
     COST_CENTER_BUDGETS.update({
-        "CC-100": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-200": {"allocated_minor": 250_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-300": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-400": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-500": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "WH-01": {"allocated_minor": 300_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "PRD-01": {"allocated_minor": 200_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-100": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-200": {"allocated_minor": 25_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-300": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-400": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-500": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "WH-01": {"allocated_minor": 30_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "PRD-01": {"allocated_minor": 20_000_000_000, "reserved_minor": 0, "spent_minor": 0},
     })
 
 
@@ -98,7 +98,7 @@ def _store_idempotency(idem_key: str, p_hash: str, status_code: int, body: dict[
 def _get_or_init_budget(cost_center: str) -> dict[str, int]:
     if cost_center not in COST_CENTER_BUDGETS:
         COST_CENTER_BUDGETS[cost_center] = {
-            "allocated_minor": 150_000_000,
+            "allocated_minor": 15_000_000_000,
             "reserved_minor": 0,
             "spent_minor": 0,
         }
@@ -109,7 +109,23 @@ def _remaining_minor(b: dict[str, int]) -> int:
     return max(0, b["allocated_minor"] - b["reserved_minor"] - b["spent_minor"])
 
 
+# Field baris payroll yang dikenal API Keuangan asli; field lain ditolak (extra=forbid).
+PAYROLL_LINE_FIELDS = {
+    "cost_center", "amount_minor", "net_salary_minor", "employee_code", "full_name", "department_code",
+    "department_name", "base_salary_minor", "fixed_allowance_minor", "overtime_pay_minor",
+    "crm_commission_minor", "tax_pph21_minor", "bpjs_deduction_minor", "absent_deduction_minor",
+    "gross_salary_minor", "deductions_minor", "bank_name", "bank_account",
+}
+
+
+def _rp(minor: int) -> str:
+    """Nominal minor (1 rupiah = 100 minor) menjadi teks Rp."""
+    return f"Rp {int(minor) // 100:,}"
+
+
 class PayrollAccrualIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     payroll_run_id: Optional[str] = None
     run_id: Optional[str] = None
     batch_code: Optional[str] = None
@@ -127,6 +143,8 @@ class PayrollAccrualIn(BaseModel):
 
 
 class BudgetReservationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     manpower_request_id: Optional[str] = None
     request_code: Optional[str] = None
     cost_center: str = "CC-300"
@@ -139,6 +157,7 @@ class BudgetReservationIn(BaseModel):
     amount_minor: Optional[int] = None
     total_monthly_budget: Optional[int] = None
     currency: str = "IDR"
+    department_code: Optional[str] = None
     reason: str = ""
 
 
@@ -151,6 +170,9 @@ def _handle_payroll_accrual(payload: PayrollAccrualIn, request: Request):
     tot_ded = payload.total_deductions_minor if payload.total_deductions_minor is not None else (payload.total_deductions or 0)
     tot_net = payload.total_net_minor if payload.total_net_minor is not None else (payload.total_net or 0)
     items = payload.lines or payload.rincian_karyawan
+    unknown = sorted({k for ln in payload.lines for k in ln} - PAYROLL_LINE_FIELDS)
+    if unknown:
+        return _error_response(request, 422, "VALIDATION_ERROR", f"Field baris tidak dikenal: {', '.join(unknown)}")
 
     p_hash = _payload_hash({
         "run_id": run_id,
@@ -246,6 +268,10 @@ def _handle_get_payroll_accrual(run_id: str, request: Request):
         "status": item["status"],
         "payment_status": item["payment_status"],
         "finance_ref": item["finance_ref"],
+        "lines": [
+            {"employee_code": code, "payment_status": st}
+            for code, st in (item.get("line_status") or {}).items()
+        ],
         "note": f"Status Keuangan: {item['status']} (PaymentStatus: {item['payment_status']})",
     }
 
@@ -264,6 +290,11 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
         if payload.amount_minor is not None
         else (payload.total_monthly_budget if payload.total_monthly_budget is not None else payload.headcount * sal_minor)
     )
+
+    if amt_minor != payload.headcount * sal_minor:
+        return _error_response(
+            request, 400, "PAYLOAD_INVALID", "amount_minor tidak sama dengan headcount * estimated_salary_minor"
+        )
 
     p_hash = _payload_hash({
         "manpower_request_id": mr_id,
@@ -286,7 +317,7 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
                 "code": "BUDGET_INSUFFICIENT",
                 "message": (
                     f"Sisa anggaran {payload.cost_center} periode {payload.period} "
-                    f"(Rp {remaining:,}) tidak mencukupi untuk reservasi Rp {amt_minor:,}."
+                    f"({_rp(remaining)}) tidak mencukupi untuk reservasi {_rp(amt_minor)}."
                 ),
                 "request_id": _req_id(request),
             },
@@ -296,10 +327,17 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
         return JSONResponse(status_code=422, content=err, headers={"X-Request-ID": _req_id(request)})
 
     ref = f"FIN-BGT-{len(BUDGET_REQUESTS) + 1:03d}"
+    is_bonus = payload.requester_system == "HRM_BONUS" or mr_id.upper().startswith("BON-")
     if not AUTO_APPROVE_BUDGET["enabled"]:
         res_status = "REJECTED"
         approved = False
         msg = "Mode simulasi penolakan aktif — reservasi anggaran ditolak Keuangan."
+    elif is_bonus:
+        # Bonus tidak pernah auto-approve: dana dikunci dulu, lalu Finance Manager memutuskan.
+        cc_budget["reserved_minor"] += amt_minor
+        res_status = "PENDING_APPROVAL"
+        approved = False
+        msg = "Dana bonus dikunci (reserved) — menunggu persetujuan Finance Manager."
     elif amt_minor > AUTO_APPROVE_LIMIT_MINOR:
         cc_budget["reserved_minor"] += amt_minor
         res_status = "PENDING_APPROVAL"
@@ -325,6 +363,8 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
             "status": res_status,
             "approved": approved,
             "released": False,
+            "kind": "BONUS_RESERVATION" if is_bonus else "BUDGET_RESERVATION",
+            "approval_id": len(BUDGET_REQUESTS) + 1,
             "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         },
     )
@@ -339,6 +379,7 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
         "currency": "IDR",
         "status": res_status,
         "approved": approved,
+        "approval_id": len(BUDGET_REQUESTS),
         "message": msg,
     }
     _store_idempotency(idem_key, p_hash, 200, body)
@@ -420,6 +461,8 @@ def ui_pay_payroll(request: Request, batch_code: str = Form(...)):
         item["payment_attempt"] += 1
         item["status"] = "PAID"
         item["payment_status"] = "PAID"
+        for code in list((item.get("line_status") or {}).keys()):
+            item["line_status"][code] = "PAID"
         idem = f"payment:payroll:{batch_code}:paid-{item['payment_attempt']}"
         call_hrm_endpoint(
             "POST",
@@ -441,28 +484,84 @@ def ui_pay_payroll(request: Request, batch_code: str = Form(...)):
 
 
 @app.post("/ui/gagal-bayar-payroll")
-def ui_fail_payroll(request: Request, batch_code: str = Form(...)):
+def ui_fail_payroll(request: Request, batch_code: str = Form(...), employee_code: str = Form("")):
+    """Simulasi gagal transfer. Dengan employee_code: hanya karyawan itu yang gagal, lainnya dibayar."""
     item = PAYROLL_DISBURSEMENTS.get(batch_code)
     if item:
         item["payment_attempt"] += 1
-        item["payment_status"] = "FAILED"
-        # Status entitas Keuangan tetap POSTED meski PaymentStatus FAILED
-        idem = f"payment:payroll:{batch_code}:failed-{item['payment_attempt']}"
-        call_hrm_endpoint(
-            "POST",
-            f"/api/v1/external/payroll/{batch_code}/payment-callback",
-            "kel2_keuangan",
-            "secret-kel2-keuangan",
-            json_body={
+        code = (employee_code or "").strip().upper()
+        if code:
+            codes = [str(ln.get("employee_code") or "") for ln in item.get("rincian") or []]
+            line_status = item.setdefault("line_status", {})
+            for c in codes:
+                line_status[c] = "FAILED" if c == code else "PAID"
+            item["payment_status"] = "PARTIAL"
+            body = {
+                "status": "PAID",
+                "payment_status": "PAID",
+                "finance_ref": item["finance_ref"],
+                "currency": "IDR",
+                "note": f"Transfer {code} gagal (rekening tidak valid); karyawan lain sudah dibayar",
+                "lines": [
+                    {"employee_code": c, "payment_status": line_status[c],
+                     "note": "Rekening tidak valid, transfer ditolak bank" if c == code else "Transfer berhasil"}
+                    for c in codes
+                ],
+            }
+            idem = f"payment:payroll:{batch_code}:partial-{code}-{item['payment_attempt']}"
+        else:
+            item["payment_status"] = "FAILED"
+            body = {
                 "status": "FAILED",
                 "payment_status": "FAILED",
                 "finance_ref": item["finance_ref"],
                 "amount_minor": item["total_net"],
                 "currency": "IDR",
                 "note": "Simulasi gagal transfer bank (status POSTED dipertahankan untuk retry)",
-            },
+            }
+            idem = f"payment:payroll:{batch_code}:failed-{item['payment_attempt']}"
+        # Status entitas Keuangan tetap POSTED meski ada transfer gagal
+        call_hrm_endpoint(
+            "POST",
+            f"/api/v1/external/payroll/{batch_code}/payment-callback",
+            "kel2_keuangan",
+            "secret-kel2-keuangan",
+            json_body=body,
             extra_headers={"Idempotency-Key": idem},
         )
+    root = get_root_prefix(request)
+    return RedirectResponse(f"{root}/", status_code=303)
+
+
+@app.post("/ui/putuskan-reservasi")
+def ui_decide_reservation(request: Request, finance_ref: str = Form(...), decision: str = Form(...)):
+    """Finance Manager menyetujui / menolak reservasi yang PENDING lalu mengabari HRM via callback."""
+    decision = decision.strip().upper()
+    for b in BUDGET_REQUESTS:
+        if b["finance_ref"] != finance_ref or b["status"] != "PENDING_APPROVAL" or decision not in ("APPROVED", "REJECTED"):
+            continue
+        b["status"] = decision
+        b["approved"] = decision == "APPROVED"
+        if decision == "REJECTED" and not b["released"]:
+            cc_b = _get_or_init_budget(b["cost_center"])
+            cc_b["reserved_minor"] = max(0, cc_b["reserved_minor"] - b["amount_minor"])
+            b["released"] = True
+        call_hrm_endpoint(
+            "POST",
+            f"/api/v1/external/approvals/{b.get('approval_id') or 0}",
+            "kel2_keuangan",
+            "secret-kel2-keuangan",
+            json_body={
+                "kind": b.get("kind") or "BUDGET_RESERVATION",
+                "reference": b["request_code"],
+                "status": decision,
+                "decided_by": "Finance Manager (Mock Kel. 2)",
+                "reason": "" if decision == "APPROVED" else "Anggaran dialihkan ke prioritas lain",
+                "result": {"finance_ref": b["finance_ref"]},
+            },
+            extra_headers={"Idempotency-Key": f"approval:{b['finance_ref']}:{decision}"},
+        )
+        break
     root = get_root_prefix(request)
     return RedirectResponse(f"{root}/", status_code=303)
 
@@ -474,6 +573,25 @@ def ui_toggle_budget(request: Request):
     return RedirectResponse(f"{root}/", status_code=303)
 
 
+def _employee_options(v: dict[str, Any]) -> str:
+    codes = [str(ln.get("employee_code") or "") for ln in v.get("rincian") or []]
+    return "".join(f"<option>{html.escape(c)}</option>" for c in codes if c)
+
+
+def _decide_buttons(root: str, b: dict[str, Any]) -> str:
+    if b["status"] != "PENDING_APPROVAL":
+        return "-"
+    ref = html.escape(b["finance_ref"])
+    return (
+        f"<form method='post' action='{root}/ui/putuskan-reservasi' style='display:inline;'>"
+        f"<input type='hidden' name='finance_ref' value='{ref}'><input type='hidden' name='decision' value='APPROVED'>"
+        "<button type='submit'>Setujui</button></form> "
+        f"<form method='post' action='{root}/ui/putuskan-reservasi' style='display:inline;'>"
+        f"<input type='hidden' name='finance_ref' value='{ref}'><input type='hidden' name='decision' value='REJECTED'>"
+        "<button type='submit' style='background:#991b1b;'>Tolak</button></form>"
+    )
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     root = get_root_prefix(request)
@@ -482,10 +600,10 @@ def home(request: Request):
           <td>{html.escape(v['batch_code'])}</td>
           <td>{html.escape(v['finance_ref'])}</td>
           <td>{v['total_employees']} org</td>
-          <td>Rp {v['total_net']:,}</td>
+          <td>{_rp(v['total_net'])}</td>
           <td><b>{html.escape(v['status'])}</b> (PaymentStatus: <b>{html.escape(v['payment_status'])}</b>)</td>
           <td>
-            {"<form method='post' action='" + root + "/ui/bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><button type='submit'>Setujui & Bayar (LUNAS)</button></form> <form method='post' action='" + root + "/ui/gagal-bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><button type='submit' style='background:#991b1b;'>Simulasi Gagal</button></form>" if v['status'] != 'PAID' else "Sudah Dibayar (PAID)"}
+            {"<form method='post' action='" + root + "/ui/bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><button type='submit'>Setujui & Bayar (LUNAS)</button></form> <form method='post' action='" + root + "/ui/gagal-bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><button type='submit' style='background:#991b1b;'>Simulasi Gagal</button></form> <form method='post' action='" + root + "/ui/gagal-bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><select name='employee_code'>" + _employee_options(v) + "</select><button type='submit' style='background:#b45309;'>Gagal 1 Karyawan</button></form>" if v['status'] != 'PAID' else "Sudah Dibayar (PAID)"}
           </td>
         </tr>"""
         for k, v in PAYROLL_DISBURSEMENTS.items()
@@ -496,18 +614,19 @@ def home(request: Request):
           <td>{html.escape(b['finance_ref'])}</td>
           <td>{html.escape(b['request_code'])} ({html.escape(b['cost_center'])})</td>
           <td>{html.escape(b['position_title'])} ({b['headcount']})</td>
-          <td>Rp {b['amount_minor']:,}</td>
+          <td>{_rp(b['amount_minor'])}</td>
           <td><b>{html.escape(b['status'])}</b>{' (Released)' if b['released'] else ''}</td>
+          <td>{_decide_buttons(root, b)}</td>
         </tr>"""
         for b in BUDGET_REQUESTS
-    ) or "<tr><td colspan='5'>Belum ada BudgetReservation rekrutmen.</td></tr>"
+    ) or "<tr><td colspan='6'>Belum ada BudgetReservation rekrutmen / bonus.</td></tr>"
 
     rows_cc = "".join(
         f"""<tr>
           <td><b>{html.escape(cc)}</b></td>
-          <td>Rp {vals['allocated_minor']:,}</td>
-          <td>Rp {vals['reserved_minor']:,}</td>
-          <td>Rp {_remaining_minor(vals):,}</td>
+          <td>{_rp(vals['allocated_minor'])}</td>
+          <td>{_rp(vals['reserved_minor'])}</td>
+          <td>{_rp(_remaining_minor(vals))}</td>
         </tr>"""
         for cc, vals in COST_CENTER_BUDGETS.items()
     )
@@ -522,13 +641,14 @@ def home(request: Request):
       </table>
     </div>
     <div class="box">
-      <h3>2. Reservasi Anggaran Rekrutmen (POST /v1/budget-reservations)</h3>
+      <h3>2. Reservasi Anggaran Rekrutmen & Bonus (POST /v1/budget-reservations)</h3>
+      <p>Reservasi bonus dari HRM selalu menunggu keputusan Finance Manager (tombol Setujui / Tolak).</p>
       <form method="post" action="{root}/ui/toggle-budget" style="margin-bottom:8px;">
         Mode Persetujuan: <b>{mode_label}</b>
         <button type="submit" style="margin-left:8px;">Ganti Mode</button>
       </form>
       <table>
-        <tr><th>Ref</th><th>Kode MR & CC</th><th>Posisi</th><th>Nominal (IDR)</th><th>Status</th></tr>
+        <tr><th>Ref</th><th>Kode MR / Bonus & CC</th><th>Keperluan</th><th>Nominal (IDR)</th><th>Status</th><th>Keputusan</th></tr>
         {rows_bgt}
       </table>
     </div>

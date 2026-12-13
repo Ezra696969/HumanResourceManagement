@@ -1,4 +1,5 @@
 """Launcher satu klik untuk menyalakan HRM (5000) + 3 Mock Server (5001, 5002, 5003)."""
+import shutil
 import subprocess
 import sys
 import time
@@ -19,6 +20,9 @@ def main() -> None:
     print("=" * 65)
     print("  MENJALANKAN EKOSISTEM UAS IAK — FOKUS HRM KELOMPOK 12")
     print("=" * 65)
+    if not (ROOT / ".env").exists():
+        shutil.copy(ROOT / ".env.example", ROOT / ".env")
+        print("[SETUP] .env dibuat dari .env.example (kunci demo)")
     try:
         for name, cmd, url in SERVICES:
             p = subprocess.Popen(cmd, cwd=str(ROOT))

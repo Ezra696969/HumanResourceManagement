@@ -15,6 +15,7 @@ from hrm_app.config import HRM_PORT
 from hrm_app.routers.api_v1 import router as api_router
 from hrm_app.routers.web import web_router
 from hrm_app.seed_data import seed_database
+from hrm_app.services.leave_service import sync_approved_leaves_to_attendance
 
 
 def _status_to_error_code(code: int) -> str:
@@ -34,6 +35,8 @@ def _status_to_error_code(code: int) -> str:
 async def lifespan(app: FastAPI):
     """Memastikan skema SQLite dan data preset awal siap saat server menyala."""
     seed_database(theme_key="manufaktur", force_reset=False)
+    # Cuti APPROVED lama yang belum tercatat di absensi diisi sekali saat startup.
+    sync_approved_leaves_to_attendance()
     yield
 
 

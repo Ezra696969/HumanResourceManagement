@@ -23,8 +23,7 @@ SESSION_TTL_SECONDS = 8 * 60 * 60
 
 # Path yang memang harus terbuka: mitra memakai Bearer, bukan sesi browser.
 PUBLIC_PREFIXES = ("/api/v1/external/", "/oauth/token", "/login", "/logout",
-                   "/static/", "/docs", "/redoc", "/openapi.json",
-                   "/mock/")  # gateway demo: mock mitra ikut satu port, bukan bagian HRM
+                   "/static/", "/docs", "/redoc", "/openapi.json")
 
 
 def record_integration_log(

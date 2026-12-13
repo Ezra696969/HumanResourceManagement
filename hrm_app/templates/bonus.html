@@ -1,0 +1,568 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+  <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <label class="text-sm font-semibold text-slate-700">
+        Periode
+        <input id="bon-period" type="month" value="{{ default_period }}" onchange="loadBonus()" class="ml-2 border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-normal" />
+      </label>
+      <label class="text-xs text-slate-600 flex items-center gap-1.5" title="Jumlah deal diambil dari CRM (Kel. 7), jam lembur dari SCM (Kel. 8)">
+        <input id="bon-sync-ext" type="checkbox" checked class="rounded" />
+        <span>Ambil data deal &amp; lembur terbaru dari CRM/SCM</span>
+      </label>
+    </div>
+    <!-- Alur bonus: hitung → cek anggaran → masukkan ke gaji -->
+    <ol class="bon-steps" id="bon-steps">
+      <li class="bon-step" data-step="1">
+        <div class="bon-step-num">1</div>
+        <div class="bon-step-body">
+          <div class="bon-step-title">Hitung bonus</div>
+          <div class="bon-step-desc">Dari nilai KPI, deal/lembur, dan absensi</div>
+        </div>
+        <button type="button" onclick="generateBonusBatch()" class="bon-step-btn is-primary" id="btn-generate">Hitung</button>
+      </li>
+      <li class="bon-step" data-step="2">
+        <div class="bon-step-num">2</div>
+        <div class="bon-step-body">
+          <div class="bon-step-title">Minta persetujuan</div>
+          <div class="bon-step-desc" id="bon-step2-desc">Keuangan mengunci dananya lalu menyetujui</div>
+        </div>
+        <button type="button" id="btn-verify-fin" onclick="verifyBonusFinance()" class="bon-step-btn" disabled>Ajukan ke Keuangan</button>
+      </li>
+      <li class="bon-step" data-step="3">
+        <div class="bon-step-num">3</div>
+        <div class="bon-step-body">
+          <div class="bon-step-title">Masukkan ke gaji</div>
+          <div class="bon-step-desc">Bisa setelah Keuangan menyetujui</div>
+        </div>
+        <button type="button" id="btn-apply-payroll" onclick="applyBonusToPayroll()" class="bon-step-btn" disabled>Masukkan</button>
+      </li>
+    </ol>
+  </div>
+  <div class="lg:col-span-1 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-center">
+    <div class="text-xs font-bold text-slate-600" id="bon-batch-meta">Batch Bonus</div>
+    <div class="mt-1 font-bold text-slate-900" id="bon-batch-title">Status Bonus</div>
+    <div class="mt-1.5" id="bon-status-badge"></div>
+    <div class="mt-2 text-xs" id="bon-fin-note"></div>
+  </div>
+</div>
+
+<!-- 4 Summary Cards -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Bonus KPI</div>
+    <div class="text-xl font-bold text-slate-900 mt-1" id="sum-bon-kpi">Rp 0</div>
+  </div>
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Bonus Target (deal &amp; lembur)</div>
+    <div class="text-xl font-bold text-blue-700 mt-1" id="sum-bon-target">Rp 0</div>
+  </div>
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Bonus Kehadiran</div>
+    <div class="text-xl font-bold text-amber-700 mt-1" id="sum-bon-att">Rp 0</div>
+  </div>
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Total Bonus</div>
+    <div class="text-xl font-bold text-emerald-700 mt-1" id="sum-bon-total">Rp 0</div>
+    <div class="text-[11px] text-slate-500 mt-1" id="sum-bon-rem"></div>
+  </div>
+</div>
+
+<!-- Ringkasan 3 Jalur Manufaktur -->
+<div id="bon-labor-strip" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+
+<!-- Panel Hasil Verifikasi Anggaran Keuangan per Cost Center -->
+<div id="fin-verify-panel" class="hidden bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <h3 class="font-bold text-slate-900">Pengajuan Anggaran Bonus ke Keuangan</h3>
+    <span class="text-xs text-slate-500" id="fin-verify-meta"></span>
+  </div>
+  <div class="table-wrap">
+    <table class="w-full text-xs text-left">
+      <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+        <tr>
+          <th class="p-3">Cost Center (HRM → Keuangan)</th>
+          <th class="p-3 text-right">Karyawan</th>
+          <th class="p-3 text-right">Dana Diminta</th>
+          <th class="p-3">No. Pengajuan</th>
+          <th class="p-3 text-right">Keputusan Keuangan</th>
+        </tr>
+      </thead>
+      <tbody id="fin-verify-body" class="divide-y divide-slate-100"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Tabel Rincian Bonus Per Karyawan -->
+<div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <h3 class="font-bold text-slate-900">Rincian Bonus Per Karyawan</h3>
+    <span class="text-xs text-slate-500">Ubah nilai KPI lalu tekan Enter, tersimpan otomatis</span>
+  </div>
+  <div id="bon-kpi-alert" class="bon-alert hidden"></div>
+  <div class="pg-todo-tabs bon-tabs hidden" id="bon-tabs" role="tablist" aria-label="Jalur bonus"></div>
+  <div class="table-wrap">
+    <table class="bon-table">
+      <thead id="bon-thead">
+        <tr>
+          <th>Karyawan</th>
+          <th class="text-center">KPI</th>
+          <th class="text-right">Bonus KPI</th>
+          <th class="text-right">Bonus Target</th>
+          <th class="text-right">Bonus Hadir</th>
+          <th class="text-right">Total</th>
+        </tr>
+      </thead>
+      <tbody id="bonus-items-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Ringkasan Aturan Skema Bonus -->
+<div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm text-xs text-slate-600 grid grid-cols-1 md:grid-cols-4 gap-3">
+  <div>
+    <div class="font-bold text-slate-800 mb-1">1. Bonus Kinerja / KPI</div>
+    <div>Grade A (90–100): 20% gaji pokok · B (80–89): 10% · C (70–79): 5% · D (&lt;70): 0%. Belum dinilai = 0%. KPI di bawah 70 wajib diberi rencana tindak lanjut.</div>
+  </div>
+  <div>
+    <div class="font-bold text-slate-800 mb-1">2. Bonus Target 3 Jalur Manufaktur</div>
+    <div><b>Direct Labor (HPP) &amp; Ops Gudang:</b> insentif SCM/lembur (≥10 jam Rp 1,5 jt · ≥5 jam Rp 1 jt · &gt;0 jam Rp 500 rb).<br/><b>Indirect Kantor/Admin:</b> fokus KPI + Hadir.<br/><b>Commercial Sales (CRM):</b> ≥10 deal Rp 2,5 jt · ≥5 deal Rp 1,5 jt · ≥1 deal Rp 750 rb (tanpa tunjangan shift).</div>
+  </div>
+  <div>
+    <div class="font-bold text-slate-800 mb-1">3. Bonus Kehadiran (Pabrik)</div>
+    <div>Rp 500.000 bila hadir dan tidak ada <code>ALPHA</code> sebulan. Tidak berlaku bila ada cuti/sakit/izin atau belum ada catatan hadir.</div>
+  </div>
+  <div>
+    <div class="font-bold text-slate-800 mb-1">4. Persetujuan Keuangan (Kel. 2)</div>
+    <div>HRM mengajukan dana per cost center. Keuangan mengunci dananya dan memutuskan setuju/tolak. Bonus baru bisa masuk gaji setelah disetujui.</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function bonusStatusBadge(status, finCheck = "") {
+  const s = String(status || "").toUpperCase();
+  if (s === "APPLIED_TO_PAYROLL") return `<span class="badge badge-green">Sudah masuk ke gaji</span>`;
+  if (s === "VERIFIED_FINANCE") return `<span class="badge badge-green">Anggaran disetujui Keuangan</span>`;
+  if (s === "PENDING_FINANCE_APPROVAL") return `<span class="badge badge-amber">Menunggu persetujuan Keuangan</span>`;
+  if (s === "BUDGET_INSUFFICIENT") {
+    return String(finCheck || "").toUpperCase() === "REJECTED"
+      ? `<span class="badge badge-red">Ditolak Keuangan</span>`
+      : `<span class="badge badge-red">Anggaran tidak cukup</span>`;
+  }
+  if (s === "DRAFT") {
+    if (String(finCheck || "").toUpperCase() === "ERROR") {
+      return `<span class="badge badge-red">Server Keuangan tidak terhubung</span>`;
+    }
+    return `<span class="badge badge-amber">Belum diajukan ke Keuangan</span>`;
+  }
+  return `<span class="badge badge-slate">Belum dihitung</span>`;
+}
+
+function laborCategoryMeta(cat) {
+  const c = String(cat || "INDIRECT_LABOR").toUpperCase();
+  if (c === "DIRECT_LABOR") return { label: "Direct Labor", color: "#1fa2f3" };
+  if (c === "COMMERCIAL_SALES") return { label: "Sales", color: "#a855f7" };
+  return { label: "Indirect", color: "#94a3b8" };
+}
+
+// Tandai langkah yang sudah selesai, sedang aktif, atau gagal; tombol langkah berikutnya baru aktif bila syaratnya terpenuhi.
+function updateBonusSteps(status, finCheck = "") {
+  const s = String(status || "NONE").toUpperCase();
+  const failed2 = s === "BUDGET_INSUFFICIENT" || String(finCheck || "").toUpperCase() === "ERROR";
+  const pending = s === "PENDING_FINANCE_APPROVAL";
+  const state = {
+    1: s === "NONE" ? "current" : "done",
+    2: s === "NONE" ? "todo" : failed2 ? "failed" : (s === "VERIFIED_FINANCE" || s === "APPLIED_TO_PAYROLL") ? "done" : "current",
+    3: s === "APPLIED_TO_PAYROLL" ? "done" : s === "VERIFIED_FINANCE" ? "current" : "todo",
+  };
+  document.querySelectorAll("#bon-steps .bon-step").forEach(li => { li.dataset.state = state[li.dataset.step]; });
+  const gen = document.getElementById("btn-generate");
+  const ver = document.getElementById("btn-verify-fin");
+  const app = document.getElementById("btn-apply-payroll");
+  gen.textContent = s === "NONE" ? "Hitung" : "Hitung ulang";
+  gen.classList.toggle("is-primary", state[1] === "current");
+  ver.disabled = s === "NONE";
+  ver.textContent = pending ? "Cek status" : state[2] === "done" ? "Ajukan ulang" : failed2 ? "Ajukan lagi" : "Ajukan ke Keuangan";
+  document.getElementById("bon-step2-desc").textContent = pending
+    ? "Dana sudah dikunci, tunggu keputusan Keuangan"
+    : "Keuangan mengunci dananya lalu menyetujui";
+  ver.classList.toggle("is-primary", state[2] === "current" || state[2] === "failed");
+  app.disabled = !(s === "VERIFIED_FINANCE" || s === "APPLIED_TO_PAYROLL");
+  app.textContent = s === "APPLIED_TO_PAYROLL" ? "Masukkan ulang" : "Masukkan";
+  app.classList.toggle("is-primary", state[3] === "current");
+  app.title = app.disabled ? "Aktif setelah Keuangan menyetujui di langkah 2" : "";
+}
+
+function gradeBadge(grade) {
+  const g = String(grade || "-").toUpperCase();
+  if (g === "-") return `<span class="badge badge-slate">Belum dinilai</span>`;
+  const cls = g === "A" ? "badge-green" : g === "B" ? "badge-blue" : g === "C" ? "badge-amber" : "badge-red";
+  return `<span class="badge ${cls}">${esc(g)}</span>`;
+}
+
+async function loadBonus() {
+  const period = document.getElementById("bon-period").value;
+  const data = await apiFetch(`/api/v1/bonus/${period}`);
+  const btnVerify = document.getElementById("btn-verify-fin");
+  const btnApply = document.getElementById("btn-apply-payroll");
+  const verifyPanel = document.getElementById("fin-verify-panel");
+
+  if (!data.exists) {
+    document.getElementById("bon-batch-meta").textContent = "Batch Bonus";
+    document.getElementById("bon-status-badge").innerHTML = bonusStatusBadge("NONE");
+    document.getElementById("bon-fin-note").innerHTML = "";
+    document.getElementById("sum-bon-kpi").textContent = "Rp 0";
+    document.getElementById("sum-bon-target").textContent = "Rp 0";
+    document.getElementById("sum-bon-att").textContent = "Rp 0";
+    document.getElementById("sum-bon-total").textContent = "Rp 0";
+    document.getElementById("sum-bon-rem").textContent = "";
+    document.getElementById("bon-labor-strip").classList.add("hidden");
+    document.getElementById("bon-labor-strip").innerHTML = "";
+    document.getElementById("bon-tabs").classList.add("hidden");
+    document.getElementById("bonus-items-body").innerHTML = `
+      <tr><td colspan="6" class="p-6 text-center text-slate-400">
+        Bonus periode ${esc(period)} belum dihitung. Tekan <b>Hitung</b> di langkah 1.
+      </td></tr>`;
+    updateBonusSteps("NONE");
+    verifyPanel.classList.add("hidden");
+    return;
+  }
+
+  document.getElementById("bon-batch-meta").textContent = `${data.batch_code} (${data.total_employees} karyawan)`;
+  document.getElementById("bon-status-badge").innerHTML = bonusStatusBadge(data.status, data.finance_check_status);
+  document.getElementById("sum-bon-kpi").textContent = formatRupiah(data.total_kpi_bonus);
+  document.getElementById("sum-bon-target").textContent = formatRupiah(data.total_target_bonus);
+  document.getElementById("sum-bon-att").textContent = formatRupiah(data.total_attendance_bonus);
+  document.getElementById("sum-bon-total").textContent = formatRupiah(data.total_bonus);
+  document.getElementById("sum-bon-rem").textContent = data.finance_remaining_total
+    ? `Total Sisa Anggaran Keuangan: ${formatRupiah(data.finance_remaining_total)}`
+    : "";
+
+  const noteEl = document.getElementById("bon-fin-note");
+  if (data.finance_note) {
+    if (data.status === "PENDING_FINANCE_APPROVAL") {
+      noteEl.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-2.5 py-1.5 font-medium">${esc(data.finance_note)}</div>`;
+    } else if (data.status === "BUDGET_INSUFFICIENT" || data.finance_check_status === "ERROR") {
+      noteEl.innerHTML = `<div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg px-2.5 py-1.5 font-medium">${esc(data.finance_note)}</div>`;
+    } else if (data.status === "VERIFIED_FINANCE" || data.status === "APPLIED_TO_PAYROLL") {
+      noteEl.innerHTML = `<div class="text-emerald-700 font-medium">${esc(data.finance_note)}</div>`;
+    } else {
+      noteEl.innerHTML = `<div class="text-slate-600">${esc(data.finance_note)}</div>`;
+    }
+  } else {
+    noteEl.innerHTML = "";
+  }
+
+  updateBonusSteps(data.status, data.finance_check_status);
+
+  const detail = data.finance_check_detail || {};
+  const ccRows = Array.isArray(detail.cost_centers) ? detail.cost_centers : [];
+  if (ccRows.length > 0) {
+    verifyPanel.classList.remove("hidden");
+    document.getElementById("fin-verify-meta").textContent =
+      `Diajukan: ${detail.checked_at || "-"}${detail.last_decision_at ? ` · Keputusan terakhir: ${detail.last_decision_at}` : ""}`;
+    const CC_STATUS = {
+      APPROVED: ["badge-green", "Disetujui"],
+      PENDING_APPROVAL: ["badge-amber", "Menunggu"],
+      REJECTED: ["badge-red", "Ditolak"],
+      INSUFFICIENT: ["badge-red", "Dana tidak cukup"],
+      ERROR: ["badge-red", "Gagal terkirim"],
+    };
+    document.getElementById("fin-verify-body").innerHTML = ccRows.map(c => {
+      const hrmCcs = (c.hrm_cost_centers || []).join(", ");
+      const [cls, label] = CC_STATUS[c.status] || ["badge-slate", c.status];
+      const tip = [c.message, c.decided_by ? `oleh ${c.decided_by}` : "", c.decision_reason].filter(Boolean).join(" · ");
+      return `
+        <tr class="hover:bg-slate-50">
+          <td class="p-3 font-medium text-slate-900">${esc(hrmCcs || "-")} → <span class="font-mono">${esc(c.finance_cost_center)}</span></td>
+          <td class="p-3 text-right">${c.employee_count} org</td>
+          <td class="p-3 text-right font-semibold">${formatRupiah(c.needed_amount ?? c.needed_minor)}</td>
+          <td class="p-3 font-mono">${esc(c.finance_ref || c.reservation_ref || "-")}</td>
+          <td class="p-3 text-right"><span class="badge ${cls}" title="${esc(tip)}">${esc(label)}</span></td>
+        </tr>
+      `;
+    }).join("");
+  } else {
+    verifyPanel.classList.add("hidden");
+  }
+
+  const strip = document.getElementById("bon-labor-strip");
+  const catRows = Array.isArray(data.labor_category_summary) ? data.labor_category_summary : [];
+  if (catRows.length > 0) {
+    strip.classList.remove("hidden");
+    strip.innerHTML = catRows.map(c => `
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-center justify-between gap-2">
+        <div>
+          <div class="mb-1">${laborCategoryBadge(c.labor_category)}</div>
+          <div class="text-xs text-slate-500">${c.employee_count} karyawan</div>
+        </div>
+        <div class="text-right font-bold text-slate-900">${formatRupiah(c.total_bonus)}</div>
+      </div>
+    `).join("");
+  } else {
+    strip.classList.add("hidden");
+  }
+
+  bonusState.items = data.items || [];
+  bonusState.minScore = data.kpi_min_score || 70;
+  const alertEl = document.getElementById("bon-kpi-alert");
+  const msgs = [];
+  if (data.kpi_unscored_count) msgs.push(`<b>${data.kpi_unscored_count} karyawan belum dinilai KPI</b> — bonus KPI mereka Rp 0 sampai dinilai atasan.`);
+  if ((data.kpi_followup_missing || []).length) {
+    msgs.push(`<b>KPI di bawah ${bonusState.minScore} belum diberi tindak lanjut:</b> ${data.kpi_followup_missing.map(esc).join(", ")}. Isi dulu sebelum diajukan ke Keuangan.`);
+  }
+  alertEl.innerHTML = msgs.map(m => `<div>${m}</div>`).join("");
+  alertEl.classList.toggle("hidden", !msgs.length);
+  renderBonusTable();
+}
+
+// Tiga jalur sesuai aturan bonus_service: Sales dari deal CRM, Produksi & Gudang dari jam lembur SCM, Kantor tanpa target.
+const BONUS_GROUPS = [
+  { key: "ops", label: "Produksi & Gudang (SCM)", extra: "Jam Lembur", target: "Bonus Target SCM" },
+  { key: "sales", label: "Sales (CRM)", extra: "Jumlah Deal", target: "Bonus Target CRM" },
+  { key: "office", label: "Kantor (Indirect)", extra: null, target: null },
+];
+const bonusState = { items: [], tab: "ops", minScore: 70 };
+const FOLLOWUP_PRESETS = ["Coaching mingguan dengan atasan", "Pelatihan ulang SOP", "Surat peringatan (SP1)", "Dievaluasi ulang bulan depan"];
+
+function bonusGroupOf(it) {
+  const cat = String(it.labor_category || "INDIRECT_LABOR").toUpperCase();
+  if (cat === "COMMERCIAL_SALES" || it.integration_role === "CRM_SALES") return "sales";
+  if (cat === "DIRECT_LABOR" || it.integration_role === "SCM_OPS") return "ops";
+  return "office";
+}
+
+function setBonusTab(key) {
+  bonusState.tab = key;
+  renderBonusTable();
+}
+
+function renderBonusTable() {
+  const all = bonusState.items;
+  const tabsEl = document.getElementById("bon-tabs");
+  if (!all.length) { tabsEl.classList.add("hidden"); return; }
+  if (!BONUS_GROUPS.some(g => g.key === bonusState.tab && all.some(it => bonusGroupOf(it) === g.key))) {
+    bonusState.tab = (BONUS_GROUPS.find(g => all.some(it => bonusGroupOf(it) === g.key)) || BONUS_GROUPS[0]).key;
+  }
+  tabsEl.classList.remove("hidden");
+  tabsEl.innerHTML = BONUS_GROUPS.map(g => {
+    const n = all.filter(it => bonusGroupOf(it) === g.key).length;
+    const on = g.key === bonusState.tab;
+    return `<button type="button" role="tab" aria-selected="${on}" class="pg-todo-tab${on ? " is-active" : ""}"
+              onclick="setBonusTab('${g.key}')">${g.label}<span>${n}</span></button>`;
+  }).join("");
+
+  const group = BONUS_GROUPS.find(g => g.key === bonusState.tab);
+  const items = all.filter(it => bonusGroupOf(it) === group.key);
+  const hasTarget = !!group.target;
+  const cols = 5 + (group.extra ? 1 : 0) + (hasTarget ? 1 : 0);
+
+  document.getElementById("bon-thead").innerHTML = `
+    <tr>
+      <th>Karyawan</th>
+      <th class="text-center">KPI</th>
+      ${group.extra ? `<th class="text-right">${group.extra}</th>` : ""}
+      <th class="text-right">Bonus KPI</th>
+      ${hasTarget ? `<th class="text-right">${group.target}</th>` : ""}
+      <th class="text-right">Bonus Hadir</th>
+      <th class="text-right">Total</th>
+    </tr>`;
+
+  const money = (v, tip) => Number(v)
+    ? `<span title="${esc(tip)}">${formatRupiah(v)}</span>`
+    : `<span class="bon-zero" title="${esc(tip)}">–</span>`;
+  const extraCell = it => {
+    if (group.key === "sales") {
+      const n = Number(it.crm_deals_count || 0);
+      return `<td class="text-right"><span class="bon-metric${n ? "" : " is-zero"}">${n}<small> deal</small></span></td>`;
+    }
+    if (group.key === "ops") {
+      const h = Number(it.scm_overtime_hours || 0);
+      return `<td class="text-right"><span class="bon-metric${h ? "" : " is-zero"}">${h.toLocaleString("id-ID", { maximumFractionDigits: 1 })}<small> jam</small></span></td>`;
+    }
+    return "";
+  };
+  const sum = key => items.reduce((s, it) => s + Number(it[key] || 0), 0);
+
+  if (!items.length) {
+    document.getElementById("bonus-items-body").innerHTML =
+      `<tr><td colspan="${cols}" class="p-6 text-center text-slate-400">Tidak ada karyawan di jalur ${esc(group.label)}.</td></tr>`;
+    return;
+  }
+
+  document.getElementById("bonus-items-body").innerHTML = items.map(it => {
+    const cat = laborCategoryMeta(it.labor_category);
+    const att = it.alpha_days > 0
+      ? `<span class="bon-lost" title="${it.alpha_days} hari Alpha">Hangus</span>`
+      : it.leave_days > 0
+        ? `<span class="bon-leave" title="Cuti/sakit ${it.leave_days} hari — bonus hadir tidak berlaku">Cuti ${it.leave_days} hr</span>`
+        : Number(it.present_days || 0) <= 0
+          ? `<span class="bon-zero" title="Belum ada catatan hadir bulan ini">–</span>`
+          : money(it.attendance_bonus, `${it.present_days} hari hadir, 0 Alpha`);
+    const score = Number(it.kpi_score || 0);
+    const needsFu = score > 0 && score < bonusState.minScore;
+    return `
+    <tr title="${esc(it.note || "")}">
+      <td>
+        <div class="bon-name">${esc(it.full_name)}</div>
+        <div class="bon-meta"><i style="background:${cat.color}"></i>${cat.label} · ${esc(it.cost_center || "-")}</div>
+      </td>
+      <td class="text-center">
+        <div class="bon-kpi">
+          <input id="kpi-input-${it.id}" type="number" min="0" max="100" value="${score || ""}" placeholder="–"
+            onchange="saveItemKpi(${it.id})" onkeydown="if(event.key==='Enter'){this.blur();}"
+            aria-label="Nilai KPI ${esc(it.full_name)}" title="${score ? `${it.kpi_rate_pct}% × gaji pokok ${formatRupiah(it.base_salary)}` : "Belum dinilai"}" />
+          ${gradeBadge(it.kpi_grade)}
+        </div>
+      </td>
+      ${extraCell(it)}
+      <td class="text-right">${money(it.kpi_bonus, `${it.kpi_rate_pct}% × ${formatRupiah(it.base_salary)}`)}</td>
+      ${hasTarget ? `<td class="text-right">${money(it.target_bonus, group.key === "sales" ? `${it.crm_deals_count} deal CRM` : `${it.scm_overtime_hours} jam lembur`)}</td>` : ""}
+      <td class="text-right">${att}</td>
+      <td class="text-right bon-total">${formatRupiah(it.total_bonus)}</td>
+    </tr>${needsFu ? followupRow(it, cols) : ""}`;
+  }).join("") + `
+    <tr class="bon-foot">
+      <td colspan="2">Subtotal ${items.length} karyawan</td>
+      ${group.key === "sales" ? `<td class="text-right">${sum("crm_deals_count")} deal</td>` : ""}
+      ${group.key === "ops" ? `<td class="text-right">${sum("scm_overtime_hours").toLocaleString("id-ID", { maximumFractionDigits: 1 })} jam</td>` : ""}
+      <td class="text-right">${formatRupiah(sum("kpi_bonus"))}</td>
+      ${hasTarget ? `<td class="text-right">${formatRupiah(sum("target_bonus"))}</td>` : ""}
+      <td class="text-right">${formatRupiah(sum("attendance_bonus"))}</td>
+      <td class="text-right bon-total">${formatRupiah(sum("total_bonus"))}</td>
+    </tr>`;
+}
+
+async function generateBonusBatch() {
+  const period = document.getElementById("bon-period").value;
+  const syncExt = document.getElementById("bon-sync-ext").checked;
+  try {
+    showToast("Menghitung bonus...", "info");
+    const res = await apiFetch("/api/v1/bonus/generate", {
+      method: "POST",
+      body: JSON.stringify({ period, sync_external: syncExt }),
+    });
+    const crmOk = res.sync_summary?.crm?.success;
+    const scmOk = res.sync_summary?.scm?.success;
+    if (syncExt && (!crmOk || !scmOk)) {
+      showToast("Bonus dihitung. Server CRM/SCM sedang offline, jadi deal & lembur dari mereka belum masuk.", "info");
+    } else {
+      showToast("Bonus selesai dihitung. Isi nilai KPI, lalu ajukan ke Keuangan di langkah 2.");
+    }
+    await loadBonus();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// Baris tambahan di bawah karyawan dengan KPI di bawah minimal: rencana tindak lanjut wajib diisi.
+function followupRow(it, cols) {
+  const saved = String(it.kpi_followup_note || "").trim();
+  const presets = FOLLOWUP_PRESETS.map(p =>
+    `<button type="button" class="bon-fu-chip" onclick="document.getElementById('fu-input-${it.id}').value='${esc(p)}'">${esc(p)}</button>`
+  ).join("");
+  return `
+    <tr class="bon-fu-row${saved ? " is-saved" : ""}">
+      <td colspan="${cols}">
+        <div class="bon-fu">
+          <div class="bon-fu-label">KPI ${it.kpi_score} di bawah ${bonusState.minScore} — tindak lanjut</div>
+          <div class="bon-fu-form">
+            <input id="fu-input-${it.id}" type="text" maxlength="500" value="${esc(saved)}"
+              placeholder="Tulis rencana tindak lanjut untuk ${esc(it.full_name)}"
+              onkeydown="if(event.key==='Enter'){saveFollowup(${it.id});}" />
+            <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" onclick="saveFollowup(${it.id})">Simpan</button>
+          </div>
+          <div class="bon-fu-chips">${presets}</div>
+        </div>
+      </td>
+    </tr>`;
+}
+
+async function saveItemKpi(itemId) {
+  const period = document.getElementById("bon-period").value;
+  const input = document.getElementById(`kpi-input-${itemId}`);
+  const score = Math.max(0, Math.min(100, parseInt(input.value || "0", 10) || 0));
+  try {
+    const run = await apiFetch(`/api/v1/bonus/${period}/items/${itemId}/kpi`, {
+      method: "PATCH",
+      body: JSON.stringify({ kpi_score: score }),
+    });
+    if (score > 0 && score < (run.kpi_min_score || 70)) {
+      showToast(`Nilai KPI disimpan. Karena di bawah ${run.kpi_min_score || 70}, isi rencana tindak lanjutnya.`, "info");
+    } else {
+      showToast("Nilai KPI disimpan. Ajukan ulang ke Keuangan sebelum dimasukkan ke gaji.");
+    }
+    await loadBonus();
+    const fu = document.getElementById(`fu-input-${itemId}`);
+    if (fu && !fu.value) fu.focus();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function saveFollowup(itemId) {
+  const period = document.getElementById("bon-period").value;
+  const it = bonusState.items.find(x => x.id === itemId);
+  const note = document.getElementById(`fu-input-${itemId}`).value.trim();
+  if (!note) { showToast("Rencana tindak lanjut masih kosong.", "error"); return; }
+  try {
+    await apiFetch(`/api/v1/bonus/${period}/items/${itemId}/kpi`, {
+      method: "PATCH",
+      body: JSON.stringify({ kpi_score: Number(it?.kpi_score || 0), followup_note: note }),
+    });
+    showToast("Tindak lanjut disimpan.");
+    await loadBonus();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function verifyBonusFinance() {
+  const period = document.getElementById("bon-period").value;
+  const btn = document.getElementById("btn-verify-fin");
+  if (btn.textContent === "Cek status") {
+    // Keputusan Keuangan datang lewat callback; cukup muat ulang datanya.
+    await loadBonus();
+    showToast("Status persetujuan dimuat ulang.", "info");
+    return;
+  }
+  try {
+    showToast("Mengajukan dana bonus ke Keuangan...", "info");
+    const res = await apiFetch(`/api/v1/bonus/${period}/request-approval`, { method: "POST" });
+    if (res.approved) {
+      showToast("Keuangan menyetujui. Lanjut ke langkah 3: masukkan ke gaji.");
+    } else if (res.pending) {
+      showToast("Pengajuan terkirim. Dana sudah dikunci, tinggal menunggu persetujuan Keuangan.", "info");
+    } else {
+      showToast("Keuangan menolak atau dananya tidak cukup untuk periode ini.", "error");
+    }
+    await loadBonus();
+  } catch (err) {
+    showToast("Gagal mengajukan ke Keuangan: " + err.message, "error");
+    await loadBonus();
+  }
+}
+
+async function applyBonusToPayroll() {
+  const period = document.getElementById("bon-period").value;
+  const syncExt = document.getElementById("bon-sync-ext").checked;
+  try {
+    showToast("Memasukkan bonus ke gaji...", "info");
+    await apiFetch("/api/v1/payroll/generate", {
+      method: "POST",
+      body: JSON.stringify({ period, sync_external: syncExt }),
+    });
+    showToast("Bonus sudah masuk ke gaji. Membuka halaman Penggajian...", "success");
+    await loadBonus();
+    setTimeout(() => { window.location.href = "/payroll"; }, 900);
+  } catch (err) {
+    showToast("Gagal memasukkan bonus ke gaji: " + err.message, "error");
+  }
+}
+
+loadBonus();
+</script>
+{% endblock %}

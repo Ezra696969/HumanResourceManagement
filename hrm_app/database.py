@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS employees (
     position_title TEXT NOT NULL,
     employment_type TEXT NOT NULL DEFAULT 'TETAP',
     integration_role TEXT NOT NULL DEFAULT 'INTERNAL',
+    labor_category TEXT NOT NULL DEFAULT 'INDIRECT_LABOR',
     status TEXT NOT NULL DEFAULT 'AKTIF',
     join_date TEXT NOT NULL,
     base_salary INTEGER NOT NULL CHECK (base_salary >= 0),
@@ -47,6 +48,9 @@ CREATE TABLE IF NOT EXISTS employees (
     bank_account TEXT DEFAULT '',
     leave_quota INTEGER NOT NULL DEFAULT 12,
     k3_expiry_date TEXT,
+    resign_date TEXT DEFAULT '',
+    npwp TEXT DEFAULT '',
+    bpjs_number TEXT DEFAULT '',
     notes TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
@@ -66,10 +70,12 @@ CREATE TABLE IF NOT EXISTS attendance_logs (
     employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     work_date TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'HADIR',
+    shift_code TEXT NOT NULL DEFAULT 'SHIFT_1',
     regular_hours REAL NOT NULL DEFAULT 8.0,
     overtime_hours REAL NOT NULL DEFAULT 0.0,
     source TEXT NOT NULL DEFAULT 'INTERNAL',
     note TEXT DEFAULT '',
+    leave_request_id INTEGER DEFAULT NULL,
     UNIQUE(employee_id, work_date, source)
 );
 
@@ -111,6 +117,12 @@ CREATE TABLE IF NOT EXISTS applicants (
     skills TEXT DEFAULT '',
     stage TEXT NOT NULL DEFAULT 'APPLIED',
     hired_employee_code TEXT DEFAULT '',
+    offered_salary INTEGER NOT NULL DEFAULT 0,
+    start_date TEXT DEFAULT '',
+    bank_name TEXT DEFAULT '',
+    bank_account TEXT DEFAULT '',
+    npwp TEXT DEFAULT '',
+    bpjs_number TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -135,6 +147,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     employee_id INTEGER NOT NULL REFERENCES employees(id),
     base_salary INTEGER NOT NULL DEFAULT 0,
     fixed_allowance INTEGER NOT NULL DEFAULT 0,
+    shift_allowance INTEGER NOT NULL DEFAULT 0,
     overtime_hours REAL NOT NULL DEFAULT 0.0,
     overtime_pay INTEGER NOT NULL DEFAULT 0,
     crm_commission INTEGER NOT NULL DEFAULT 0,
@@ -145,8 +158,52 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     absent_deduction INTEGER NOT NULL DEFAULT 0,
     gross_salary INTEGER NOT NULL DEFAULT 0,
     net_salary INTEGER NOT NULL DEFAULT 0,
+    prorate_factor REAL NOT NULL DEFAULT 1.0,
+    payment_status TEXT NOT NULL DEFAULT 'UNPAID',
+    payment_note TEXT DEFAULT '',
     note TEXT DEFAULT '',
     UNIQUE(payroll_run_id, employee_id)
+);
+
+CREATE TABLE IF NOT EXISTS bonus_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_code TEXT NOT NULL UNIQUE,
+    period TEXT NOT NULL UNIQUE,
+    total_employees INTEGER NOT NULL DEFAULT 0,
+    total_kpi_bonus INTEGER NOT NULL DEFAULT 0,
+    total_target_bonus INTEGER NOT NULL DEFAULT 0,
+    total_attendance_bonus INTEGER NOT NULL DEFAULT 0,
+    total_bonus INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'DRAFT',
+    finance_check_status TEXT NOT NULL DEFAULT 'BELUM_CEK',
+    finance_remaining_total INTEGER NOT NULL DEFAULT 0,
+    finance_check_detail_json TEXT NOT NULL DEFAULT '{}',
+    finance_note TEXT DEFAULT '',
+    verified_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bonus_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bonus_run_id INTEGER NOT NULL REFERENCES bonus_runs(id) ON DELETE CASCADE,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    kpi_score INTEGER NOT NULL DEFAULT 0,
+    kpi_grade TEXT NOT NULL DEFAULT '-',
+    kpi_rate_pct REAL NOT NULL DEFAULT 0.0,
+    kpi_followup_note TEXT DEFAULT '',
+    kpi_bonus INTEGER NOT NULL DEFAULT 0,
+    crm_deals_count INTEGER NOT NULL DEFAULT 0,
+    crm_commission_ref INTEGER NOT NULL DEFAULT 0,
+    scm_overtime_hours REAL NOT NULL DEFAULT 0.0,
+    target_bonus INTEGER NOT NULL DEFAULT 0,
+    alpha_days INTEGER NOT NULL DEFAULT 0,
+    present_days INTEGER NOT NULL DEFAULT 0,
+    leave_days INTEGER NOT NULL DEFAULT 0,
+    attendance_bonus INTEGER NOT NULL DEFAULT 0,
+    total_bonus INTEGER NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '',
+    UNIQUE(bonus_run_id, employee_id)
 );
 
 CREATE TABLE IF NOT EXISTS integration_partners (
@@ -242,6 +299,57 @@ def init_schema(db_path: Path | None = None) -> None:
         emp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(employees)").fetchall()}
         if "k3_expiry_date" not in emp_cols:
             conn.execute("ALTER TABLE employees ADD COLUMN k3_expiry_date TEXT")
+        if "labor_category" not in emp_cols:
+            conn.execute("ALTER TABLE employees ADD COLUMN labor_category TEXT NOT NULL DEFAULT 'INDIRECT_LABOR'")
+            conn.execute(
+                "UPDATE employees SET labor_category = 'COMMERCIAL_SALES' WHERE integration_role = 'CRM_SALES'"
+            )
+            conn.execute(
+                """
+                UPDATE employees
+                SET labor_category = 'DIRECT_LABOR'
+                WHERE (LOWER(position_title) LIKE '%operator%' OR LOWER(position_title) LIKE '%buruh%' OR LOWER(position_title) LIKE '%helper%')
+                  AND LOWER(position_title) NOT LIKE '%supervisor%'
+                  AND LOWER(position_title) NOT LIKE '%manager%'
+                  AND LOWER(position_title) NOT LIKE '%kepala%'
+                  AND LOWER(position_title) NOT LIKE '%lead%'
+                """
+            )
+        att_cols = {r["name"] for r in conn.execute("PRAGMA table_info(attendance_logs)").fetchall()}
+        if "shift_code" not in att_cols:
+            conn.execute("ALTER TABLE attendance_logs ADD COLUMN shift_code TEXT NOT NULL DEFAULT 'SHIFT_1'")
+        pay_cols = {r["name"] for r in conn.execute("PRAGMA table_info(payroll_items)").fetchall()}
+        if "shift_allowance" not in pay_cols:
+            conn.execute("ALTER TABLE payroll_items ADD COLUMN shift_allowance INTEGER NOT NULL DEFAULT 0")
+        # Kolom tambahan revisi logika (prorata, status bayar per karyawan, tindak lanjut KPI, onboarding).
+        for table, col, ddl in (
+            ("employees", "resign_date", "TEXT DEFAULT ''"),
+            ("employees", "npwp", "TEXT DEFAULT ''"),
+            ("employees", "bpjs_number", "TEXT DEFAULT ''"),
+            ("attendance_logs", "leave_request_id", "INTEGER DEFAULT NULL"),
+            ("applicants", "offered_salary", "INTEGER NOT NULL DEFAULT 0"),
+            ("applicants", "start_date", "TEXT DEFAULT ''"),
+            ("applicants", "bank_name", "TEXT DEFAULT ''"),
+            ("applicants", "bank_account", "TEXT DEFAULT ''"),
+            ("applicants", "npwp", "TEXT DEFAULT ''"),
+            ("applicants", "bpjs_number", "TEXT DEFAULT ''"),
+            ("payroll_items", "prorate_factor", "REAL NOT NULL DEFAULT 1.0"),
+            ("payroll_items", "payment_status", "TEXT NOT NULL DEFAULT 'UNPAID'"),
+            ("payroll_items", "payment_note", "TEXT DEFAULT ''"),
+            ("bonus_items", "kpi_followup_note", "TEXT DEFAULT ''"),
+            ("bonus_items", "leave_days", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if col not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        # Batch lama yang sudah PAID: tandai seluruh barisnya PAID agar slip gaji tetap terbit.
+        conn.execute(
+            """
+            UPDATE payroll_items SET payment_status = 'PAID'
+            WHERE payment_status = 'UNPAID'
+              AND payroll_run_id IN (SELECT id FROM payroll_runs WHERE status = 'PAID')
+            """
+        )
         # Data lama menyimpan secret plaintext. Hash sekali di tempat agar verifikasi baru berlaku.
         from hrm_app.auth import hash_secret  # impor lokal: auth mengimpor database
 

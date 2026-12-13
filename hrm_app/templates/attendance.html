@@ -27,6 +27,16 @@
       </label>
       <button type="button" class="ui-btn ui-btn-primary" onclick="syncScmOvertime(this)">Tarik Lembur SCM ({{ default_period }})</button>
     </div>
+    <div data-actions="kalender" class="ui-titlebar-actions hidden">
+      <button type="button" class="ui-btn ui-btn-outline" onclick="shiftCalEmployee(-1)" aria-label="Karyawan sebelumnya">‹</button>
+      <label class="ui-control w-full sm:w-72">
+        <select id="cal-emp" onchange="renderCalendar()" class="flex-1" aria-label="Pilih karyawan"></select>
+      </label>
+      <button type="button" class="ui-btn ui-btn-outline" onclick="shiftCalEmployee(1)" aria-label="Karyawan berikutnya">›</button>
+      <label class="ui-control">
+        <input id="cal-month" type="month" value="{{ default_period }}" onchange="renderCalendar()" aria-label="Pilih bulan" />
+      </label>
+    </div>
     <div data-actions="cuti" class="ui-titlebar-actions hidden">
       <button type="button" class="ui-btn ui-btn-primary" onclick="openModal('leave-modal')">+ Ajukan Cuti</button>
     </div>
@@ -36,6 +46,7 @@
 <div>
   <div class="ui-tabs" role="tablist">
     <button type="button" class="ui-tab" data-tab="kehadiran" role="tab" onclick="switchTab('kehadiran')">Data Kehadiran</button>
+    <button type="button" class="ui-tab" data-tab="kalender" role="tab" onclick="switchTab('kalender')">Kalender</button>
     <button type="button" class="ui-tab" data-tab="lembur" role="tab" onclick="switchTab('lembur')">Rekap Lembur</button>
     <button type="button" class="ui-tab" data-tab="cuti" role="tab" onclick="switchTab('cuti')">
       Pengajuan Cuti <span id="tab-leave-pending" class="ui-count hidden"></span>
@@ -50,6 +61,15 @@
         <select id="f-status" onchange="renderAttendance()">
           <option value="">Semua status</option>
           <option>HADIR</option><option>TERLAMBAT</option><option>IZIN</option><option>SAKIT</option><option>CUTI</option><option>ALPHA</option>
+        </select>
+      </div>
+      <div class="ui-field w-40">
+        <label for="f-shift">Shift</label>
+        <select id="f-shift" onchange="renderAttendance()">
+          <option value="">Semua shift</option>
+          <option value="SHIFT_1">Shift 1 (Pagi)</option>
+          <option value="SHIFT_2">Shift 2 (Sore)</option>
+          <option value="SHIFT_3">Shift 3 (Malam)</option>
         </select>
       </div>
       <div class="ui-field w-40">
@@ -131,6 +151,7 @@
             </th>
             <th><button type="button" class="ui-sort" data-sort="work_date" onclick="setSort('work_date')">Tanggal</button></th>
             <th><button type="button" class="ui-sort" data-sort="status" onclick="setSort('status')">Status</button></th>
+            <th>Shift</th>
             <th class="text-right"><button type="button" class="ui-sort" data-sort="regular_hours" onclick="setSort('regular_hours')">Reguler</button></th>
             <th class="text-right"><button type="button" class="ui-sort" data-sort="overtime_hours" onclick="setSort('overtime_hours')">Lembur</button></th>
             <th>Catatan</th>
@@ -146,11 +167,35 @@
     </div>
   </div>
 
+  <!-- ===================== TAB: KALENDER BULANAN ===================== -->
+  <div data-panel="kalender" class="ui-tab-panel space-y-4 hidden">
+    <div class="att-cal-card">
+      <div class="att-cal-head">
+        <div>
+          <div class="att-cal-name" id="cal-title">-</div>
+          <div class="att-cal-sub" id="cal-sub"></div>
+        </div>
+        <div class="att-cal-legend">
+          <span><i class="is-present"></i>Masuk</span>
+          <span><i class="is-leave"></i>Cuti / Sakit / Izin</span>
+          <span><i class="is-alpha"></i>Alpha</span>
+          <span><i class="is-empty"></i>Belum dicatat</span>
+          <span><i class="is-ot"></i>Ada lembur</span>
+        </div>
+      </div>
+      <div class="att-cal-summary" id="cal-summary"></div>
+      <div class="att-cal-wrap">
+        <div class="att-cal-grid" id="cal-grid"></div>
+        <div id="cal-tip" class="att-cal-tip hidden" role="tooltip"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ===================== TAB: REKAP LEMBUR ===================== -->
   <div data-panel="lembur" class="ui-tab-panel space-y-4 hidden">
     <div class="ui-stat-card is-present">
       <div class="ui-stat-head">Ringkasan Lembur · {{ default_period }}
-        <span class="ui-info" title="Estimasi upah = jam lembur × tarif lembur per jam karyawan (rumus yang sama dengan Payroll).">
+        <span class="ui-info" title="Estimasi upah = jam lembur × tarif per jam (rumus Payroll). Bila SCM mengirim lembur seorang karyawan, lembur manualnya diabaikan supaya tidak dihitung dua kali.">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
         </span>
       </div>
@@ -245,6 +290,14 @@
         </div>
       </div>
       <div class="ui-field">
+        <label for="att-shift">Shift Kerja (Pabrik)</label>
+        <select id="att-shift">
+          <option value="SHIFT_1">Shift 1 · Pagi (07:00–15:00 · Rp 0)</option>
+          <option value="SHIFT_2">Shift 2 · Sore (15:00–23:00 · +Rp 35.000/hr)</option>
+          <option value="SHIFT_3">Shift 3 · Malam (23:00–07:00 · +Rp 60.000/hr)</option>
+        </select>
+      </div>
+      <div class="ui-field">
         <label for="att-note">Catatan</label>
         <input id="att-note" type="text" placeholder="Opsional..." />
       </div>
@@ -280,18 +333,18 @@
           </select>
         </div>
         <div class="ui-field">
-          <label for="lv-days">Jumlah Hari</label>
-          <input id="lv-days" type="number" min="1" value="1" required />
+          <label for="lv-days">Hari Kerja</label>
+          <input id="lv-days" type="number" value="1" readonly tabindex="-1" title="Dihitung otomatis dari tanggal (Senin–Jumat)" />
         </div>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="ui-field">
           <label for="lv-start">Mulai</label>
-          <input id="lv-start" type="date" value="2026-11-23" required />
+          <input id="lv-start" type="date" value="2026-11-23" required onchange="updateLeaveDays()" />
         </div>
         <div class="ui-field">
           <label for="lv-end">Selesai</label>
-          <input id="lv-end" type="date" value="2026-11-23" required />
+          <input id="lv-end" type="date" value="2026-11-23" required onchange="updateLeaveDays()" />
         </div>
       </div>
       <div class="ui-field">
@@ -310,7 +363,7 @@
 {% block scripts %}
 <script>
 const PERIOD = "{{ default_period }}";
-const TAB_TITLES = { kehadiran: "Data Kehadiran", lembur: "Rekap Lembur", cuti: "Pengajuan Cuti" };
+const TAB_TITLES = { kehadiran: "Data Kehadiran", kalender: "Kalender Absensi", lembur: "Rekap Lembur", cuti: "Pengajuan Cuti" };
 const SORT_ICON = `<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><path d="M5 0 9.5 5h-9z"/><path d="M5 14 .5 9h9z"/></svg>`;
 const AVATAR_COLORS = [
   ["#dcfce7", "#166534"], ["#ecfccb", "#3f6212"], ["#fef3c7", "#92400e"], ["#fce7f3", "#9d174d"],
@@ -410,7 +463,10 @@ async function initAttendance() {
       .map(e => `<option value="${e.id}">${esc(e.employee_code)} — ${esc(e.full_name)}</option>`).join("");
     document.getElementById("att-emp").innerHTML = opts;
     document.getElementById("lv-emp").innerHTML = opts;
+    document.getElementById("cal-emp").innerHTML = `<option value="">Semua karyawan</option>` + emps
+      .map(e => `<option value="${e.id}">${esc(e.employee_code)} — ${esc(e.full_name)}${e.status === "NONAKTIF" ? " (nonaktif)" : ""}</option>`).join("");
     await Promise.all([loadLeaves(), loadAttendance()]);
+    renderCalendar();
   } catch (err) {
     showToast("Gagal memuat data: " + err.message, "error");
   }
@@ -422,6 +478,7 @@ async function loadAttendance() {
   buildDateAndDeptOptions();
   renderAttendance();
   renderOvertime();
+  if (document.getElementById("cal-emp").options.length) renderCalendar();
 }
 
 async function loadLeaves() {
@@ -448,7 +505,7 @@ function buildDateAndDeptOptions() {
 
 /* ---------- filter & sort kehadiran ---------- */
 const QUICK_FILTERS = {
-  HADIR: a => a.status === "HADIR",
+  HADIR: a => a.status === "HADIR" && a.source !== "SCM_SYNC",
   TERLAMBAT: a => a.status === "TERLAMBAT",
   LEMBUR: a => Number(a.overtime_hours) > 0,
   SCM: a => a.source === "SCM_SYNC",
@@ -462,11 +519,13 @@ function baseFiltered() {
   const date = document.getElementById("f-date").value;
   const q = document.getElementById("f-search").value.trim().toLowerCase();
   const status = document.getElementById("f-status").value;
+  const shift = document.getElementById("f-shift").value;
   const source = document.getElementById("f-source").value;
   const dept = document.getElementById("f-dept").value;
   return state.attendance.filter(a =>
     (!date || a.work_date === date) &&
     (!status || a.status === status) &&
+    (!shift || (a.shift_code || "SHIFT_1") === shift) &&
     (!source || a.source === source) &&
     (!dept || a.department_name === dept) &&
     (!q || `${a.full_name} ${a.employee_code}`.toLowerCase().includes(q))
@@ -491,7 +550,7 @@ function toggleFilters() {
 }
 
 function resetFilters() {
-  ["f-status", "f-source", "f-dept", "f-date", "f-search"].forEach(id => (document.getElementById(id).value = ""));
+  ["f-status", "f-shift", "f-source", "f-dept", "f-date", "f-search"].forEach(id => (document.getElementById(id).value = ""));
   state.quick = "";
   renderAttendance();
 }
@@ -532,7 +591,7 @@ function renderAttendance() {
     btn.closest("th")?.setAttribute("aria-sort", sorted ? (dir === "asc" ? "ascending" : "descending") : "none");
   });
 
-  const activeFilters = ["f-status", "f-source", "f-dept"].filter(id => document.getElementById(id).value).length;
+  const activeFilters = ["f-status", "f-shift", "f-source", "f-dept"].filter(id => document.getElementById(id).value).length;
   const fc = document.getElementById("filter-count");
   fc.textContent = activeFilters;
   fc.classList.toggle("hidden", activeFilters === 0);
@@ -551,6 +610,7 @@ function renderAttendance() {
       </td>
       <td class="whitespace-nowrap">${fmtDate(a.work_date, true)}</td>
       <td>${statusBadge(a.status)}</td>
+      <td class="whitespace-nowrap">${shiftBadge(a.shift_code)}</td>
       <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(a.regular_hours)} jam</td>
       <td class="text-right tabular-nums whitespace-nowrap ${ot > 0 ? "font-semibold text-emerald-700" : "text-slate-400"}">
         ${a.source === "SCM_SYNC" ? '<span class="badge badge-blue mr-1" title="Hasil sinkron SCM (Kelompok 8)">SCM</span>' : ""}${ot > 0 ? "+" : ""}${fmtHours(ot)} jam
@@ -562,7 +622,7 @@ function renderAttendance() {
         </button>
       </td>
     </tr>`;
-  }).join("") : emptyRow(7, "Tidak ada data kehadiran yang cocok dengan filter.");
+  }).join("") : emptyRow(8, "Tidak ada data kehadiran yang cocok dengan filter.");
 
   const allChecked = rows.length > 0 && rows.every(a => state.selected.has(a.id));
   document.getElementById("check-all").checked = allChecked;
@@ -609,6 +669,7 @@ async function applyBulkStatus(btn) {
           employee_id: a.employee_id,
           work_date: a.work_date,
           status,
+          shift_code: a.shift_code || "SHIFT_1",
           regular_hours: present ? (Number(a.regular_hours) > 0 ? Number(a.regular_hours) : 8) : 0,
           overtime_hours: present ? Number(a.overtime_hours || 0) : 0,
           note: a.note || "",
@@ -637,10 +698,10 @@ function toggleAll(checked) {
 function exportAttendanceCsv() {
   const rows = state.selected.size ? state.attendance.filter(a => state.selected.has(a.id)) : state.visible;
   if (!rows.length) return showToast("Tidak ada baris untuk diunduh", "info");
-  const header = ["tanggal", "kode", "nama", "departemen", "status", "jam_reguler", "jam_lembur", "sumber", "catatan"];
+  const header = ["tanggal", "kode", "nama", "departemen", "status", "shift", "jam_reguler", "jam_lembur", "sumber", "catatan"];
   const cell = v => `"${String(v ?? "").replaceAll('"', '""')}"`;
   const lines = [header.join(",")].concat(rows.map(a =>
-    [a.work_date, a.employee_code, a.full_name, a.department_name, a.status, a.regular_hours, a.overtime_hours, a.source, a.note].map(cell).join(",")
+    [a.work_date, a.employee_code, a.full_name, a.department_name, a.status, a.shift_code || "SHIFT_1", a.regular_hours, a.overtime_hours, a.source, a.note].map(cell).join(",")
   ));
   const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
   const link = document.createElement("a");
@@ -698,6 +759,7 @@ function openAttendanceModal(id) {
   document.getElementById("att-date").value = a ? a.work_date : (document.getElementById("f-date").value || `${PERIOD}-17`);
   document.getElementById("att-date").readOnly = !!a;
   document.getElementById("att-status").value = a ? a.status : "HADIR";
+  document.getElementById("att-shift").value = a ? (a.shift_code || "SHIFT_1") : "SHIFT_1";
   document.getElementById("att-reg").value = a ? a.regular_hours : 8;
   document.getElementById("att-ot").value = a ? a.overtime_hours : 0;
   document.getElementById("att-note").value = a ? (a.note || "") : "";
@@ -713,6 +775,7 @@ async function submitAttendance(ev) {
         employee_id: Number(document.getElementById("att-emp").value),
         work_date: document.getElementById("att-date").value,
         status: document.getElementById("att-status").value,
+        shift_code: document.getElementById("att-shift").value,
         regular_hours: Number(document.getElementById("att-reg").value),
         overtime_hours: Number(document.getElementById("att-ot").value),
         note: document.getElementById("att-note").value.trim(),
@@ -749,16 +812,19 @@ function renderOvertime() {
       employee_id: a.employee_id, full_name: a.full_name, employee_code: a.employee_code,
       department_name: a.department_name, days: new Set(), reg: 0, otInternal: 0, otScm: 0,
     };
-    r.days.add(a.work_date);
-    r.reg += Number(a.regular_hours || 0);
+    if (a.source !== "SCM_SYNC") {
+      if (["HADIR", "TERLAMBAT"].includes(a.status)) r.days.add(a.work_date);
+      r.reg += Number(a.regular_hours || 0);
+    }
     if (a.source === "SCM_SYNC") r.otScm += Number(a.overtime_hours || 0);
     else r.otInternal += Number(a.overtime_hours || 0);
     byEmp.set(a.employee_id, r);
   }
   const all = [...byEmp.values()].map(r => {
     const rate = Number(state.employees.get(r.employee_id)?.overtime_rate || 0);
-    const ot = r.otInternal + r.otScm;
-    return { ...r, rate, ot, pay: Math.round(ot * rate) };
+    // Sama dengan payroll: bila ada data SCM, lembur manual diabaikan agar tidak dihitung dua kali.
+    const ot = r.otScm > 0 ? r.otScm : r.otInternal;
+    return { ...r, rate, ot, internalIgnored: r.otScm > 0 && r.otInternal > 0, pay: Math.round(ot * rate) };
   }).sort((a, b) => b.ot - a.ot || a.full_name.localeCompare(b.full_name, "id"));
 
   const totalOt = all.reduce((s, r) => s + r.ot, 0);
@@ -776,7 +842,9 @@ function renderOvertime() {
       <td class="ui-sticky-left">${personCell(r.full_name, r.employee_code, emp.position_title)}</td>
       <td class="text-right tabular-nums">${r.days.size}</td>
       <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(r.reg)} jam</td>
-      <td class="text-right tabular-nums whitespace-nowrap">${fmtHours(r.otInternal)} jam</td>
+      <td class="text-right tabular-nums whitespace-nowrap">${r.internalIgnored
+        ? `<s class="text-slate-400" title="Diabaikan karena sudah ada data lembur dari SCM">${fmtHours(r.otInternal)} jam</s>`
+        : `${fmtHours(r.otInternal)} jam`}</td>
       <td class="text-right tabular-nums whitespace-nowrap">${r.otScm ? `<span class="badge badge-blue">${fmtHours(r.otScm)} jam</span>` : '<span class="text-slate-400">0 jam</span>'}</td>
       <td class="text-right tabular-nums whitespace-nowrap text-slate-600">${formatRupiah(r.rate)}</td>
       <td class="text-right tabular-nums whitespace-nowrap font-semibold ui-sticky-right ${r.pay ? "text-emerald-700" : "text-slate-400"}">${formatRupiah(r.pay)}</td>
@@ -824,6 +892,17 @@ function renderLeaves() {
   }).join("") : emptyRow(6, "Belum ada pengajuan cuti.");
 }
 
+// Jumlah hari cuti = hari kerja Senin–Jumat dalam rentang (server menghitung ulang dengan aturan yang sama).
+function updateLeaveDays() {
+  const a = new Date(document.getElementById("lv-start").value + "T00:00:00");
+  const b = new Date(document.getElementById("lv-end").value + "T00:00:00");
+  let n = 0;
+  if (!Number.isNaN(a.getTime()) && !Number.isNaN(b.getTime())) {
+    for (const d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 !== 0) n++;
+  }
+  document.getElementById("lv-days").value = n;
+}
+
 async function submitLeave(ev) {
   ev.preventDefault();
   try {
@@ -832,7 +911,6 @@ async function submitLeave(ev) {
       body: JSON.stringify({
         employee_id: Number(document.getElementById("lv-emp").value),
         leave_type: document.getElementById("lv-type").value,
-        days_count: Number(document.getElementById("lv-days").value),
         start_date: document.getElementById("lv-start").value,
         end_date: document.getElementById("lv-end").value,
         reason: document.getElementById("lv-reason").value.trim(),
@@ -848,15 +926,204 @@ async function submitLeave(ev) {
 
 async function decideLeave(id, decision) {
   try {
-    await apiFetch(`/api/v1/leaves/${id}`, {
+    const res = await apiFetch(`/api/v1/leaves/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ status: decision, reviewed_by: "HR Manager" }),
     });
-    showToast(decision === "APPROVED" ? "Pengajuan cuti disetujui" : "Pengajuan cuti ditolak");
-    await loadLeaves();
+    showToast(decision === "APPROVED"
+      ? `Cuti disetujui dan dicatat di absensi (${res.attendance_days_written || 0} hari kerja)`
+      : "Pengajuan cuti ditolak");
+    calState.cache.clear();
+    await Promise.all([loadLeaves(), loadAttendance()]);
+    renderCalendar();
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+/* ---------- kalender bulanan: semua karyawan (matriks) atau satu karyawan ---------- */
+const calState = { cache: new Map(), days: new Map() };
+const CAL_STATUS = {
+  HADIR: ["is-present", "Masuk"], TERLAMBAT: ["is-present", "Masuk (terlambat)"],
+  CUTI: ["is-leave", "Cuti"], SAKIT: ["is-leave", "Sakit"], IZIN: ["is-leave", "Izin"],
+  ALPHA: ["is-alpha", "Alpha (tanpa keterangan)"],
+};
+const SHIFT_LABEL = { SHIFT_1: "Shift 1 (pagi)", SHIFT_2: "Shift 2 (sore)", SHIFT_3: "Shift 3 (malam)" };
+const calKey = (empId, date) => `${empId}|${date}`;
+
+async function attendanceForMonth(month) {
+  if (month === PERIOD) return state.attendance;
+  if (!calState.cache.has(month)) calState.cache.set(month, await apiFetch(`/api/v1/attendance?period=${month}`));
+  return calState.cache.get(month);
+}
+
+function shiftCalEmployee(step) {
+  const sel = document.getElementById("cal-emp");
+  if (!sel.options.length) return;
+  sel.selectedIndex = (sel.selectedIndex + step + sel.options.length) % sel.options.length;
+  renderCalendar();
+}
+
+function openCalEmployee(empId) {
+  document.getElementById("cal-emp").value = String(empId);
+  renderCalendar();
+}
+
+// Info satu sel (karyawan + tanggal): warna dari catatan INTERNAL, lembur SCM hanya tambahan info.
+function calCell(empId, date) {
+  const cell = calState.days.get(calKey(empId, date));
+  const rec = cell?.internal;
+  const dow = new Date(date + "T00:00:00").getDay();
+  const weekend = dow === 0 || dow === 6;
+  let cls = weekend ? "is-weekend" : "is-empty";
+  if (rec && CAL_STATUS[rec.status]) cls = CAL_STATUS[rec.status][0];
+  const pending = !rec && state.leaves.some(l => l.employee_id === empId && l.status === "PENDING" && l.start_date <= date && l.end_date >= date);
+  const ot = (rec ? Number(rec.overtime_hours || 0) : 0) + (cell?.scmOt || 0);
+  return { cls, pending, ot };
+}
+
+async function renderCalendar() {
+  const month = document.getElementById("cal-month").value || PERIOD;
+  const empVal = document.getElementById("cal-emp").value;
+  let rows;
+  try {
+    rows = await attendanceForMonth(month);
+  } catch (err) {
+    showToast("Gagal memuat absensi bulan itu: " + err.message, "error");
+    return;
+  }
+  calState.days = new Map();
+  rows.forEach(a => {
+    const k = calKey(a.employee_id, a.work_date);
+    const cell = calState.days.get(k) || { internal: null, scmOt: 0 };
+    if (a.source === "SCM_SYNC") cell.scmOt += Number(a.overtime_hours || 0);
+    else cell.internal = a;
+    calState.days.set(k, cell);
+  });
+  const [y, m] = month.split("-").map(Number);
+  const monthLabel = new Date(y, m - 1, 1).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const dates = Array.from({ length: daysInMonth }, (_, i) => `${y}-${String(m).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`);
+  hideCalTip();
+  if (!empVal) renderCalendarMatrix(dates, monthLabel);
+  else renderCalendarSingle(Number(empVal), dates, monthLabel, y, m);
+}
+
+function countCells(empId, dates) {
+  const c = { present: 0, leave: 0, alpha: 0 };
+  dates.forEach(d => {
+    const { cls } = calCell(empId, d);
+    if (cls === "is-present") c.present++;
+    else if (cls === "is-leave") c.leave++;
+    else if (cls === "is-alpha") c.alpha++;
+  });
+  return c;
+}
+
+function renderCalendarMatrix(dates, monthLabel) {
+  const emps = [...state.employees.values()]
+    .filter(e => e.status !== "NONAKTIF" || dates.some(d => calState.days.has(calKey(e.id, d))))
+    .sort((a, b) => a.employee_code.localeCompare(b.employee_code));
+  const dowShort = ["M", "S", "S", "R", "K", "J", "S"];
+  const head = dates.map(d => {
+    const dt = new Date(d + "T00:00:00");
+    const we = dt.getDay() === 0 || dt.getDay() === 6;
+    return `<th class="${we ? "is-weekend" : ""}"><span>${dowShort[dt.getDay()]}</span>${dt.getDate()}</th>`;
+  }).join("");
+  const total = { present: 0, leave: 0, alpha: 0 };
+  const body = emps.map(e => {
+    const c = countCells(e.id, dates);
+    total.present += c.present; total.leave += c.leave; total.alpha += c.alpha;
+    const cells = dates.map(d => {
+      const { cls, pending, ot } = calCell(e.id, d);
+      return `<td><button type="button" class="att-mx-cell ${cls}${pending ? " is-pending" : ""}${ot > 0 ? " has-ot" : ""}"
+        aria-label="${esc(e.full_name)} ${d}"
+        onmouseenter="showCalTip(event, '${d}', ${e.id})" onfocus="showCalTip(event, '${d}', ${e.id})"
+        onmouseleave="hideCalTip()" onblur="hideCalTip()"></button></td>`;
+    }).join("");
+    return `<tr>
+      <th class="att-mx-name"><button type="button" onclick="openCalEmployee(${e.id})" title="Buka kalender ${esc(e.full_name)}">
+        <b>${esc(e.full_name)}</b><span>${esc(e.employee_code)}</span></button></th>
+      ${cells}
+      <td class="att-mx-sum"><span class="t-present">${c.present}</span> · <span class="t-leave">${c.leave}</span> · <span class="t-alpha">${c.alpha}</span></td>
+    </tr>`;
+  }).join("");
+  document.getElementById("cal-grid").className = "att-mx-wrap";
+  document.getElementById("cal-grid").innerHTML = `
+    <table class="att-mx">
+      <thead><tr><th class="att-mx-name">Karyawan</th>${head}<th class="att-mx-sum" title="Masuk · Cuti/sakit/izin · Alpha">M · C · A</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+  document.getElementById("cal-title").textContent = `Semua Karyawan (${emps.length} orang)`;
+  document.getElementById("cal-sub").textContent = `${monthLabel} · klik nama untuk melihat kalender lengkap satu karyawan`;
+  document.getElementById("cal-summary").innerHTML =
+    `<div><b>${total.present}</b> hari masuk</div><div><b>${total.leave}</b> hari cuti/sakit/izin</div><div><b>${total.alpha}</b> hari alpha</div>`;
+}
+
+function renderCalendarSingle(empId, dates, monthLabel, y, m) {
+  const emp = state.employees.get(empId);
+  if (!emp) return;
+  const weekdays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+  let html = weekdays.map((w, i) => `<div class="att-cal-dow${i > 4 ? " is-weekend" : ""}">${w}</div>`).join("");
+  const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7; // Senin = kolom pertama
+  html += Array.from({ length: offset }, () => `<div class="att-cal-cell is-blank"></div>`).join("");
+  dates.forEach((date, i) => {
+    const { cls, pending, ot } = calCell(empId, date);
+    html += `<button type="button" class="att-cal-cell ${cls}${pending ? " is-pending" : ""}" data-date="${date}"
+              onmouseenter="showCalTip(event, '${date}', ${empId})" onfocus="showCalTip(event, '${date}', ${empId})"
+              onmouseleave="hideCalTip()" onblur="hideCalTip()">
+        <span class="att-cal-day">${i + 1}</span>
+        ${ot > 0 ? `<span class="att-cal-ot" aria-hidden="true">+${fmtHours(ot)}j</span>` : ""}
+      </button>`;
+  });
+  const c = countCells(empId, dates);
+  document.getElementById("cal-grid").className = "att-cal-grid";
+  document.getElementById("cal-grid").innerHTML = html;
+  document.getElementById("cal-title").innerHTML =
+    `<button type="button" class="att-cal-back" onclick="openCalEmployee('')">‹ Semua karyawan</button>${esc(emp.full_name)}`;
+  document.getElementById("cal-sub").textContent = `${emp.employee_code} · ${emp.position_title} · ${monthLabel}`;
+  document.getElementById("cal-summary").innerHTML =
+    `<div><b>${c.present}</b> hari masuk</div><div><b>${c.leave}</b> hari cuti/sakit/izin</div><div><b>${c.alpha}</b> hari alpha</div>`;
+}
+
+function showCalTip(evt, date, empId) {
+  const tip = document.getElementById("cal-tip");
+  const cell = calState.days.get(calKey(empId, date));
+  const rec = cell?.internal;
+  const emp = state.employees.get(empId) || {};
+  const leave = state.leaves.find(l => l.employee_id === empId && l.status !== "REJECTED" && l.start_date <= date && l.end_date >= date);
+  const dow = new Date(date + "T00:00:00").getDay();
+  const lines = [];
+  if (!document.getElementById("cal-emp").value) lines.push(`<div class="att-cal-tip-date">${esc(emp.full_name || "")}</div>`);
+  lines.push(`<div class="att-cal-tip-date">${fmtDate(date)}</div>`);
+  if (rec && CAL_STATUS[rec.status]) {
+    lines.push(`<div class="att-cal-tip-status ${CAL_STATUS[rec.status][0]}">${CAL_STATUS[rec.status][1]}</div>`);
+    if (["HADIR", "TERLAMBAT"].includes(rec.status)) {
+      lines.push(`<div>${SHIFT_LABEL[rec.shift_code] || rec.shift_code} · ${fmtHours(rec.regular_hours)} jam kerja</div>`);
+    }
+    if (Number(rec.overtime_hours) > 0) lines.push(`<div>Lembur ${fmtHours(rec.overtime_hours)} jam (dicatat HR)</div>`);
+  } else if (leave && leave.status === "PENDING") {
+    lines.push(`<div class="att-cal-tip-status is-leave">Cuti diajukan, belum disetujui</div>`);
+  } else {
+    lines.push(`<div class="text-slate-500">${dow === 0 || dow === 6 ? "Akhir pekan" : "Belum ada catatan absensi"}</div>`);
+  }
+  if (cell?.scmOt) lines.push(`<div>Lembur ${fmtHours(cell.scmOt)} jam (data SCM)</div>`);
+  if (leave) lines.push(`<div>${esc(leave.leave_type.toLowerCase())}: "${esc(leave.reason)}"</div>`);
+  else if (rec?.note) lines.push(`<div class="text-slate-500">${esc(rec.note)}</div>`);
+  tip.innerHTML = lines.join("");
+  tip.classList.remove("hidden");
+  const wrap = tip.parentElement.getBoundingClientRect();
+  const r = evt.currentTarget.getBoundingClientRect();
+  let left = r.left - wrap.left + r.width / 2 - tip.offsetWidth / 2;
+  left = Math.max(0, Math.min(left, wrap.width - tip.offsetWidth));
+  let top = r.top - wrap.top - tip.offsetHeight - 8;
+  if (top < 0) top = r.bottom - wrap.top + 8;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+
+function hideCalTip() {
+  document.getElementById("cal-tip").classList.add("hidden");
 }
 
 window.addEventListener("hashchange", () => switchTab(location.hash.slice(1)));
