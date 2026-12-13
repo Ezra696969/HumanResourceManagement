@@ -461,6 +461,8 @@ function renderModuleSummary({ leaves, manpower, applicants, bonus }) {
   ].join("");
 }
 
+const CAN_DECIDE_LEAVE = {{ 'true' if current_user and current_user.role == 'HR_MANAGER' else 'false' }};
+
 async function loadDashboard() {
   try {
     const [data, leaves, manpower, applicants, attendanceAll, bonus] = await Promise.all([
@@ -546,8 +548,10 @@ async function loadDashboard() {
       at: l.created_at, group: "cuti", kind: "Pengajuan cuti",
       title: `<b>${esc(l.full_name)}</b> mengajukan cuti ${esc(l.leave_type.toLowerCase())} ${l.days_count} hari`,
       meta: `${fmtDay(l.start_date)}${l.end_date !== l.start_date ? " - " + fmtDay(l.end_date) : ""} · "${esc(l.reason)}"`,
-      actions: `<button type="button" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700" onclick="decideLeave(${l.id}, 'REJECTED', this)">Tolak</button>
-                <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" onclick="decideLeave(${l.id}, 'APPROVED', this)">Setujui</button>`,
+      actions: CAN_DECIDE_LEAVE
+        ? `<button type="button" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700" onclick="decideLeave(${l.id}, 'REJECTED', this)">Tolak</button>
+                <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" onclick="decideLeave(${l.id}, 'APPROVED', this)">Setujui</button>`
+        : `<span class="text-xs text-amber-700 font-medium">Approval HR Manager</span>`,
     }));
     manpower.filter(m => m.hiring_status === "OPEN" && m.finance_budget_status === "BELUM_CEK").forEach(m => todos.push({
       at: m.created_at, group: "sdm", kind: `Permintaan SDM · ${esc(m.requester_system)}`,

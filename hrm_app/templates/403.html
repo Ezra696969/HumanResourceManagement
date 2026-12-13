@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-xl mx-auto mt-6 text-center space-y-4">
+  <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-rose-50 text-rose-600 font-bold text-lg">403</div>
+  <h2 class="text-xl font-bold text-slate-900">Akses Ditolak</h2>
+  <p class="text-sm text-slate-600">
+    Peran akun Anda saat ini (<b>{{ current_user.role_label if current_user else '-' }}</b>) tidak memiliki izin untuk membuka halaman ini.
+    Halaman ini hanya tersedia untuk: <b>{{ required_role_labels | join(', ') }}</b>.
+  </p>
+  <div class="pt-2">
+    <a href="{{ '/ess' if current_user and current_user.role == 'EMPLOYEE' else '/' }}"
+       class="inline-block px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg">
+      Kembali ke Halaman Utama Peran Anda
+    </a>
+  </div>
+</div>
+{% endblock %}

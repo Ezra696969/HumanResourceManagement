@@ -4,6 +4,7 @@ from typing import Any
 
 from hrm_app.database import db_session
 from hrm_app.services.integration_service import fetch_crm_commissions, fetch_scm_overtime
+from hrm_app.services.tax_bpjs import calculate_tax_and_bpjs
 from hrm_app.services.workdays import count_working_days, parse_date, period_bounds
 
 # Batch yang sudah dikirim ke Keuangan / dibayar tidak boleh dihitung ulang.
@@ -14,15 +15,6 @@ SHIFT_ALLOWANCE_RATES = {
     "SHIFT_2": 35_000,
     "SHIFT_3": 60_000,
 }
-
-
-def _calculate_tax_and_bpjs(base_salary: int, gross_salary: int) -> tuple[int, int]:
-    """Menghitung potongan BPJS (3% gaji pokok) dan PPh21 progresif sederhana."""
-    bpjs = round(base_salary * 0.03)
-    ptkp_bulanan = 4_500_000
-    pkp = max(0, gross_salary - bpjs - ptkp_bulanan)
-    tax = round(pkp * 0.05)
-    return tax, bpjs
 
 
 def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
@@ -93,11 +85,24 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             )
             run_id = int(cur.lastrowid)
 
+        counted_employees = 0
         total_gross = 0
         total_deductions = 0
         total_net = 0
 
         for emp in employees:
+            # Prorata: masuk / keluar di tengah bulan dibayar sesuai hari kerja aktif.
+            full_base = int(emp["base_salary"])
+            full_allowance = int(emp["fixed_allowance"])
+            active_start = max(period_start, parse_date(emp["join_date"]))
+            active_end = period_end
+            resign_raw = str(emp["resign_date"] or "").strip()
+            if resign_raw:
+                active_end = min(period_end, parse_date(resign_raw))
+            active_days = count_working_days(active_start, active_end)
+            if active_days <= 0:
+                continue
+
             att = conn.execute(
                 """
                 SELECT
@@ -121,15 +126,6 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             shift2_days = int(att["shift2_days"] or 0)
             shift3_days = int(att["shift3_days"] or 0)
 
-            # Prorata: masuk / keluar di tengah bulan dibayar sesuai hari kerja aktif.
-            full_base = int(emp["base_salary"])
-            full_allowance = int(emp["fixed_allowance"])
-            active_start = max(period_start, parse_date(emp["join_date"]))
-            active_end = period_end
-            resign_raw = str(emp["resign_date"] or "").strip()
-            if resign_raw:
-                active_end = min(period_end, parse_date(resign_raw))
-            active_days = count_working_days(active_start, active_end)
             prorate = 1.0 if active_days >= month_workdays else (active_days / month_workdays if month_workdays else 0.0)
             base_sal = round(full_base * prorate)
             allowance = round(full_allowance * prorate)
@@ -156,7 +152,15 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
 
             absent_ded = alpha_days * round(full_base / 22)
             gross = base_sal + allowance + shift_allowance + ot_pay + crm_comm + other_bonus
-            tax, bpjs = _calculate_tax_and_bpjs(base_sal, gross)
+            emp_ptkp = str(emp["ptkp_status"] or "TK/0") if "ptkp_status" in emp.keys() else "TK/0"
+            tb = calculate_tax_and_bpjs(
+                bpjs_wage_base=base_sal + allowance,
+                cash_gross=gross,
+                ptkp_status=emp_ptkp,
+                labor_category=labor_cat,
+            )
+            tax = tb["tax_pph21"]
+            bpjs = tb["bpjs_deduction"]
             total_ded = tax + bpjs + absent_ded
             net = max(0, gross - total_ded)
 
@@ -185,6 +189,7 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
                 notes.append(f"Bonus Terverifikasi (KPI {bonus_row['kpi_grade']}/Target/Hadir)")
             if alpha_days > 0:
                 notes.append(f"Potongan Alpha {alpha_days} hari")
+            notes.append(f"PPh21 TER {tb['ter_category']} ({tb['ter_rate_pct']:g}%)")
 
             conn.execute(
                 """
@@ -192,16 +197,25 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
                     payroll_run_id, employee_id, base_salary, fixed_allowance, shift_allowance,
                     overtime_hours, overtime_pay, crm_commission, crm_deals_count,
                     other_bonus, tax_pph21, bpjs_deduction, absent_deduction,
-                    gross_salary, net_salary, prorate_factor, payment_status, payment_note, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', '', ?)
+                    gross_salary, net_salary,
+                    ptkp_status, ter_category, ter_rate_pct, taxable_gross,
+                    bpjs_kes_emp, bpjs_jht_emp, bpjs_jp_emp,
+                    bpjs_kes_comp, bpjs_jht_comp, bpjs_jp_comp, bpjs_jkk_comp, bpjs_jkm_comp, bpjs_company_total,
+                    prorate_factor, payment_status, payment_note, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', '', ?)
                 """,
                 (
                     run_id, emp["id"], base_sal, allowance, shift_allowance, ot_hours, ot_pay,
                     crm_comm, crm_deals, other_bonus, tax, bpjs, absent_ded, gross, net,
+                    tb["ptkp_status"], tb["ter_category"], tb["ter_rate_pct"], tb["taxable_gross"],
+                    tb["bpjs_kes_emp"], tb["bpjs_jht_emp"], tb["bpjs_jp_emp"],
+                    tb["bpjs_kes_comp"], tb["bpjs_jht_comp"], tb["bpjs_jp_comp"],
+                    tb["bpjs_jkk_comp"], tb["bpjs_jkm_comp"], tb["bpjs_company_total"],
                     round(prorate, 4), ", ".join(notes),
                 ),
             )
 
+            counted_employees += 1
             total_gross += gross
             total_deductions += total_ded
             total_net += net
@@ -212,7 +226,7 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             SET total_employees = ?, total_gross = ?, total_deductions = ?, total_net = ?, status = 'FINAL', updated_at = ?
             WHERE id = ?
             """,
-            (len(employees), total_gross, total_deductions, total_net, now, run_id),
+            (counted_employees, total_gross, total_deductions, total_net, now, run_id),
         )
         if verified_bonus:
             conn.execute(
@@ -239,6 +253,7 @@ def get_payroll_run(period: str) -> dict[str, Any] | None:
             """
             SELECT pi.*, e.employee_code, e.full_name, e.position_title,
                    e.bank_name, e.bank_account, e.integration_role, e.labor_category,
+                   e.npwp, e.bpjs_number,
                    d.code AS department_code, d.name AS department_name, d.cost_center
             FROM payroll_items pi
             JOIN employees e ON e.id = pi.employee_id
@@ -267,6 +282,7 @@ def get_payslip_item(item_id: int) -> dict[str, Any] | None:
             """
             SELECT pi.*, pr.batch_code, pr.period, pr.status AS batch_status, pr.finance_batch_ref,
                    e.employee_code, e.full_name, e.email, e.position_title, e.employment_type, e.labor_category,
+                   e.npwp, e.bpjs_number,
                    e.bank_name, e.bank_account, d.code AS department_code, d.name AS department_name, d.cost_center
             FROM payroll_items pi
             JOIN payroll_runs pr ON pr.id = pi.payroll_run_id

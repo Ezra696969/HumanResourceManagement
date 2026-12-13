@@ -49,10 +49,11 @@ Akun awal dibuat saat *seed* dari *environment*:
 
 | Variabel | Default | Keterangan |
 | :--- | :--- | :--- |
-| `HRM_UI_USERNAME` | `admin` | Username operator UI |
-| `HRM_UI_PASSWORD` | `hrm12345` | Password (disimpan sebagai hash `scrypt` di tabel `users`) |
+| `HRM_UI_USERNAME` / `HRM_UI_PASSWORD` | `admin` / `hrm12345` | Akun **HR Manager** (akses penuh, approval cuti, bonus, payroll, integration) |
+| `HRM_STAFF_USERNAME` / `HRM_STAFF_PASSWORD` | `hrstaff` / `hrstaff123` | Akun **HR Admin** (operasional karyawan, absensi, ajuan cuti & rekrutmen) |
+| `HRM_EMPLOYEE_USERNAME` / `HRM_EMPLOYEE_PASSWORD` | `karyawan` / `karyawan123` | Akun **Karyawan / ESS** (portal pribadi: ajuan cuti & slip gaji sendiri) |
 
-Ganti keduanya pada `.env` sebelum dijalankan di luar lokal. Sesi disimpan dengan cookie `HttpOnly` + `SameSite=Lax` dan berlaku 8 jam.
+Ganti kredensial pada `.env` sebelum dijalankan di luar lokal. Semua password di-hash dengan `scrypt` di tabel `users`, dan setiap role dibatasi secara ketat lewat RBAC (`403 FORBIDDEN`). Sesi disimpan dengan cookie `HttpOnly` + `SameSite=Lax` dan berlaku 8 jam.
 
 ---
 
@@ -67,8 +68,9 @@ Ganti keduanya pada `.env` sebelum dijalankan di luar lokal. Sesi disimpan denga
    - **Opsi 2 — Bonus Target CRM & SCM:** Sinkronisasi capaian komisi/deal CRM untuk jalur `COMMERCIAL_SALES` dan capaian jam lembur/output SCM untuk jalur `DIRECT_LABOR`.
    - **Opsi 3 — Bonus Kehadiran (0-Alpha):** Rp 500.000 bila ada catatan hadir, 0 `ALPHA`, dan tidak sedang cuti/sakit/izin pada periode itu.
    - **Persetujuan Keuangan:** HRM mengajukan `BudgetReservation` bonus per *cost center* (`POST /v1/budget-reservations`, kode `BON-YYYY-MM-<CC>`). Keuangan mengunci dana lalu memutuskan; keputusan yang masih `PENDING_APPROVAL` dikirim belakangan lewat callback `POST /api/v1/external/approvals/{id}` (`kind=BONUS_RESERVATION`). Bonus baru ikut *payroll* setelah semua *cost center* disetujui.
-6. **Payroll Engine & Slip Gaji Terproteksi:** Menghitung gaji pokok + tunjangan tetap + tunjangan shift (khusus non-sales) + lembur + bonus − potongan (PPh21/BPJS/Alpha). Gaji pokok & tunjangan diprorata menurut hari kerja untuk karyawan yang masuk atau keluar di tengah bulan (karyawan nonaktif tetap dibayar sampai `resign_date`). Bila SCM mengirim lembur seorang karyawan, lembur manual (`INTERNAL`) karyawan itu diabaikan agar tidak terhitung ganda. Sistem ini juga mengirim `PayrollAccrual` per *cost center* ke Keuangan (`POST /v1/payroll-accruals` dengan `Idempotency-Key` deterministik), menerima callback persetujuan/penolakan & `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`), serta mencatat status bayar **per karyawan**: callback boleh membawa `lines` [{`employee_code`, `payment_status`}] sehingga satu rekening yang gagal transfer hanya menahan karyawan itu (batch menjadi `PARTIAL_PAID`). **Slip Gaji Digital** terbit per karyawan setelah barisnya `PAID` (`422 PAYSLIP_NOT_PAID` sebelum lunas).
+6. **Payroll Engine, PPh 21 TER, BPJS Lengkap & Slip Gaji Terproteksi:** Menghitung gaji pokok + tunjangan tetap + tunjangan shift (khusus non-sales) + lembur + bonus − potongan (**PPh 21 TER PP 58/2023 & PMK 168/2023** kategori A/B/C per status `PTKP`, serta **BPJS Kesehatan 1%/4%**, **JHT 2%/3,7%**, **JP 1%/2%**, **JKK 0,89%/0,24%**, dan **JKM 0,30%** dengan pemisahan potongan karyawan vs tanggungan perusahaan) − potongan Alpha. Gaji pokok & tunjangan diprorata menurut hari kerja untuk karyawan yang masuk atau keluar di tengah bulan (karyawan nonaktif tetap dibayar sampai `resign_date`). Bila SCM mengirim lembur seorang karyawan, lembur manual (`INTERNAL`) karyawan itu diabaikan agar tidak terhitung ganda. Sistem ini juga mengirim `PayrollAccrual` per *cost center* ke Keuangan (`POST /v1/payroll-accruals` dengan `Idempotency-Key` deterministik), menerima callback persetujuan/penolakan & `PaymentStatus` (`UNPAID`/`PAID`/`FAILED`), serta mencatat status bayar **per karyawan**: callback boleh membawa `lines` [{`employee_code`, `payment_status`}] sehingga satu rekening yang gagal transfer hanya menahan karyawan itu (batch menjadi `PARTIAL_PAID`). **Slip Gaji Digital** terbit per karyawan setelah barisnya `PAID` (`422 PAYSLIP_NOT_PAID` sebelum lunas).
 7. **Integration Hub & Audit Log (`/integration`):** Memperbarui URL `ngrok` mitra melalui dialog **Ubah URL Ngrok**, melihat pratinjau langsung data Keuangan, mengelola `client_id` inbound (disimpan sebagai hash `scrypt` dengan pembatasan *scope*), serta memantau *audit log* Inbound/Outbound lengkap dengan `X-Request-ID`.
+8. **RBAC 3 Peran & Portal Karyawan (`/ess`):** Pemisahan wewenang (*Segregation of Duties*) antara `HR_MANAGER`, `HR_ADMIN`, dan `EMPLOYEE` (Self-Service untuk pengajuan cuti pribadi dan cetak slip gaji pribadi).
 
 ---
 
@@ -76,14 +78,13 @@ Ganti keduanya pada `.env` sebelum dijalankan di luar lokal. Sesi disimpan denga
 
 Hal-hal berikut sengaja disederhanakan karena sistem ini purwarupa untuk tugas kuliah, bukan sistem produksi:
 
-- **PPh 21 & BPJS sederhana:** PPh 21 = 5% × (bruto − BPJS − PTKP Rp 4,5 jt) dan BPJS = 3% gaji pokok. Belum memakai skema TER (PP 58/2023), status PTKP per karyawan, maupun pemisahan iuran karyawan vs perusahaan.
 - **Upah lembur sederhana:** jam lembur × tarif per jam karyawan, belum memakai pengali 1,5×/2× PP 35/2021 dan batas jam lembur legal.
 - **Absensi diinput manual:** belum ada mesin fingerprint/RFID atau fitur *clock-in/clock-out*, jadi jam masuk-pulang aktual dan keterlambatan dicatat HR secara manual.
 - **Hari libur nasional belum dihitung:** hari kerja = Senin–Jumat (dipakai untuk prorata gaji dan jumlah hari cuti).
 - **Lembur SCM tanpa rincian harian:** bila SCM hanya mengirim total bulanan, total itu disimpan di hari kerja terakhir periode dengan catatan "rekap bulanan".
 - **Bonus target produksi memakai jam lembur:** disepakati tetap, mengikuti data yang tersedia dari SCM/CRM (belum memakai output produksi, OEE, atau *defect rate*).
-- **Satu akun super-admin:** belum ada pemisahan peran (HR Admin, Payroll Officer, Approver, Employee Self-Service). Penilai KPI di sistem adalah operator HRM, bukan atasan langsung.
-- **Token OAuth & sesi di memori:** hilang saat server restart. Untuk demo akhir HRM dijalankan lokal dan diekspos lewat **ngrok**.
+- **Penilai KPI oleh HR Manager:** belum ada login terpisah bagi manajer tiap departemen (Produksi/CRM/Keuangan); penilai KPI di sistem dilakukan oleh peran `HR_MANAGER`.
+- **Token OAuth & sesi di memori:** hilang saat server restart. Untuk demo akhir HRM dijalankan lokal dengan SQLite sesuai arahan mata kuliah dan diekspos lewat **ngrok**.
 
 ---
 

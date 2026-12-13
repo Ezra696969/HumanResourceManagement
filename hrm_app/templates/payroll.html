@@ -193,7 +193,10 @@ async function loadPayroll() {
           <div class="text-[11px] text-slate-400">${it.overtime_hours} jam</div>
         </td>
         <td class="p-3 text-right font-medium text-emerald-700">${formatRupiah(it.other_bonus || 0)}</td>
-        <td class="p-3 text-right text-rose-700">-${formatRupiah(totDed)}</td>
+        <td class="p-3 text-right text-rose-700">
+          <div>-${formatRupiah(totDed)}</div>
+          <div class="text-[11px] text-slate-400">TER ${esc(it.ter_category || 'A')} (${Number(it.ter_rate_pct || 0)}%) + BPJS</div>
+        </td>
         <td class="p-3 text-right font-bold text-emerald-700">${formatRupiah(it.net_salary)}</td>
         <td class="p-3 text-slate-600">${esc(it.note || "-")}</td>
         <td class="p-3">${paymentBadge(paySt, it.payment_note)}</td>
@@ -265,6 +268,8 @@ async function openPayslip(itemId) {
         <div><span class="text-slate-500">Kode:</span> <b class="font-mono">${esc(p.employee_code)}</b></div>
         <div><span class="text-slate-500">Jabatan:</span> ${esc(p.position_title)}</div>
         <div><span class="text-slate-500">Departemen:</span> ${esc(p.department_name)} (${esc(p.cost_center || '-')})</div>
+        <div><span class="text-slate-500">Status PTKP:</span> <b>${esc(p.ptkp_status || 'TK/0')}</b> (TER ${esc(p.ter_category || 'A')} · ${Number(p.ter_rate_pct || 0)}%)</div>
+        <div><span class="text-slate-500">NPWP / BPJS:</span> ${esc(p.npwp || '-')} / ${esc(p.bpjs_number || '-')}</div>
         <div><span class="text-slate-500">Transfer:</span> ${esc(p.bank_name)} ${esc(p.bank_account)}</div>
         <div><span class="text-slate-500">Kategori:</span> ${laborCategoryBadge(p.labor_category)}</div>
         <div><span class="text-slate-500">Status Bayar:</span> ${paymentBadge(String(p.payment_status || "UNPAID").toUpperCase(), p.payment_note)}</div>
@@ -280,10 +285,20 @@ async function openPayslip(itemId) {
         <div class="flex justify-between font-bold border-t border-slate-200 pt-1"><span>Total Pendapatan Kotor</span><span>${formatRupiah(p.gross_salary)}</span></div>
       </div>
       <div class="space-y-1.5 text-xs">
-        <div class="font-bold text-slate-700 uppercase">Potongan</div>
-        <div class="flex justify-between text-rose-700"><span>PPh 21</span><span>-${formatRupiah(p.tax_pph21)}</span></div>
-        <div class="flex justify-between text-rose-700"><span>BPJS Kesehatan & Ketenagakerjaan (3%)</span><span>-${formatRupiah(p.bpjs_deduction)}</span></div>
+        <div class="font-bold text-slate-700 uppercase">Potongan Karyawan (PP 58/2023 &amp; BPJS)</div>
+        <div class="flex justify-between text-rose-700"><span>PPh 21 (TER ${esc(p.ter_category || 'A')} ${Number(p.ter_rate_pct || 0)}% dari Bruto Pajak ${formatRupiah(p.taxable_gross || p.gross_salary)})</span><span>-${formatRupiah(p.tax_pph21)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>BPJS Kesehatan Karyawan (1%, cap Rp 12 jt)</span><span>-${formatRupiah(p.bpjs_kes_emp || 0)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>BPJS Ketenagakerjaan — JHT (2%)</span><span>-${formatRupiah(p.bpjs_jht_emp || 0)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>BPJS Ketenagakerjaan — JP (1%, cap Rp 10,55 jt)</span><span>-${formatRupiah(p.bpjs_jp_emp || 0)}</span></div>
+        <div class="flex justify-between text-rose-700 font-semibold border-t border-slate-100 pt-1"><span>Total Potongan BPJS Karyawan</span><span>-${formatRupiah(p.bpjs_deduction)}</span></div>
         <div class="flex justify-between text-rose-700"><span>Potongan Alpha</span><span>-${formatRupiah(p.absent_deduction)}</span></div>
+      </div>
+      <div class="space-y-1 text-xs bg-slate-50 p-3 rounded-lg">
+        <div class="font-bold text-slate-700 uppercase mb-1">Kontribusi BPJS Perusahaan (Non-Potongan)</div>
+        <div class="flex justify-between text-slate-600"><span>BPJS Kesehatan Perusahaan (4%)</span><span>${formatRupiah(p.bpjs_kes_comp || 0)}</span></div>
+        <div class="flex justify-between text-slate-600"><span>JHT Perusahaan (3,7%) · JP Perusahaan (2%)</span><span>${formatRupiah((p.bpjs_jht_comp || 0) + (p.bpjs_jp_comp || 0))}</span></div>
+        <div class="flex justify-between text-slate-600"><span>JKK &amp; JKM Perusahaan (0,30% + risiko pabrik)</span><span>${formatRupiah((p.bpjs_jkk_comp || 0) + (p.bpjs_jkm_comp || 0))}</span></div>
+        <div class="flex justify-between font-semibold text-slate-700 border-t border-slate-200 pt-1"><span>Total Ditanggung Perusahaan</span><span>${formatRupiah(p.bpjs_company_total || 0)}</span></div>
       </div>
       <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex justify-between items-center">
         <span class="font-bold text-emerald-900">TAKE HOME PAY (GAJI BERSIH)</span>

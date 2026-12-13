@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS employees (
     leave_quota INTEGER NOT NULL DEFAULT 12,
     k3_expiry_date TEXT,
     resign_date TEXT DEFAULT '',
+    ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
     npwp TEXT DEFAULT '',
     bpjs_number TEXT DEFAULT '',
     notes TEXT DEFAULT '',
@@ -119,6 +120,7 @@ CREATE TABLE IF NOT EXISTS applicants (
     hired_employee_code TEXT DEFAULT '',
     offered_salary INTEGER NOT NULL DEFAULT 0,
     start_date TEXT DEFAULT '',
+    ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
     bank_name TEXT DEFAULT '',
     bank_account TEXT DEFAULT '',
     npwp TEXT DEFAULT '',
@@ -158,6 +160,19 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     absent_deduction INTEGER NOT NULL DEFAULT 0,
     gross_salary INTEGER NOT NULL DEFAULT 0,
     net_salary INTEGER NOT NULL DEFAULT 0,
+    ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
+    ter_category TEXT NOT NULL DEFAULT 'A',
+    ter_rate_pct REAL NOT NULL DEFAULT 0.0,
+    taxable_gross INTEGER NOT NULL DEFAULT 0,
+    bpjs_kes_emp INTEGER NOT NULL DEFAULT 0,
+    bpjs_jht_emp INTEGER NOT NULL DEFAULT 0,
+    bpjs_jp_emp INTEGER NOT NULL DEFAULT 0,
+    bpjs_kes_comp INTEGER NOT NULL DEFAULT 0,
+    bpjs_jht_comp INTEGER NOT NULL DEFAULT 0,
+    bpjs_jp_comp INTEGER NOT NULL DEFAULT 0,
+    bpjs_jkk_comp INTEGER NOT NULL DEFAULT 0,
+    bpjs_jkm_comp INTEGER NOT NULL DEFAULT 0,
+    bpjs_company_total INTEGER NOT NULL DEFAULT 0,
     prorate_factor REAL NOT NULL DEFAULT 1.0,
     payment_status TEXT NOT NULL DEFAULT 'UNPAID',
     payment_note TEXT DEFAULT '',
@@ -237,6 +252,8 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'HR_MANAGER',
+    employee_code TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -324,24 +341,42 @@ def init_schema(db_path: Path | None = None) -> None:
         # Kolom tambahan revisi logika (prorata, status bayar per karyawan, tindak lanjut KPI, onboarding).
         for table, col, ddl in (
             ("employees", "resign_date", "TEXT DEFAULT ''"),
+            ("employees", "ptkp_status", "TEXT NOT NULL DEFAULT 'TK/0'"),
             ("employees", "npwp", "TEXT DEFAULT ''"),
             ("employees", "bpjs_number", "TEXT DEFAULT ''"),
             ("attendance_logs", "leave_request_id", "INTEGER DEFAULT NULL"),
             ("applicants", "offered_salary", "INTEGER NOT NULL DEFAULT 0"),
             ("applicants", "start_date", "TEXT DEFAULT ''"),
+            ("applicants", "ptkp_status", "TEXT NOT NULL DEFAULT 'TK/0'"),
             ("applicants", "bank_name", "TEXT DEFAULT ''"),
             ("applicants", "bank_account", "TEXT DEFAULT ''"),
             ("applicants", "npwp", "TEXT DEFAULT ''"),
             ("applicants", "bpjs_number", "TEXT DEFAULT ''"),
+            ("payroll_items", "ptkp_status", "TEXT NOT NULL DEFAULT 'TK/0'"),
+            ("payroll_items", "ter_category", "TEXT NOT NULL DEFAULT 'A'"),
+            ("payroll_items", "ter_rate_pct", "REAL NOT NULL DEFAULT 0.0"),
+            ("payroll_items", "taxable_gross", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_kes_emp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_jht_emp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_jp_emp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_kes_comp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_jht_comp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_jp_comp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_jkk_comp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_jkm_comp", "INTEGER NOT NULL DEFAULT 0"),
+            ("payroll_items", "bpjs_company_total", "INTEGER NOT NULL DEFAULT 0"),
             ("payroll_items", "prorate_factor", "REAL NOT NULL DEFAULT 1.0"),
             ("payroll_items", "payment_status", "TEXT NOT NULL DEFAULT 'UNPAID'"),
             ("payroll_items", "payment_note", "TEXT DEFAULT ''"),
             ("bonus_items", "kpi_followup_note", "TEXT DEFAULT ''"),
             ("bonus_items", "leave_days", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "role", "TEXT NOT NULL DEFAULT 'HR_MANAGER'"),
+            ("users", "employee_code", "TEXT DEFAULT ''"),
         ):
             existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
             if col not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        conn.execute("UPDATE users SET role = 'HR_MANAGER' WHERE COALESCE(role, '') = ''")
         # Batch lama yang sudah PAID: tandai seluruh barisnya PAID agar slip gaji tetap terbit.
         conn.execute(
             """

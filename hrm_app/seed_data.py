@@ -166,13 +166,38 @@ def seed_database(
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with db_session(db_path) as conn:
-        if not conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+        demo_accounts = (
+            (
+                os.environ.get("HRM_UI_USERNAME", "admin"),
+                os.environ.get("HRM_UI_PASSWORD", "hrm12345"),
+                "HR Manager (Approver)",
+                "HR_MANAGER",
+                "",
+            ),
+            (
+                os.environ.get("HRM_STAFF_USERNAME", "hrstaff"),
+                os.environ.get("HRM_STAFF_PASSWORD", "hrstaff123"),
+                "Staf HR Admin",
+                "HR_ADMIN",
+                "",
+            ),
+            (
+                os.environ.get("HRM_EMPLOYEE_USERNAME", "karyawan"),
+                os.environ.get("HRM_EMPLOYEE_PASSWORD", "karyawan123"),
+                "Portal Karyawan (ESS)",
+                "EMPLOYEE",
+                os.environ.get("HRM_EMPLOYEE_CODE", "EMP-001"),
+            ),
+        )
+        for uname, upass, dname, role, ecode in demo_accounts:
             conn.execute(
-                "INSERT INTO users (username, password_hash, display_name, created_at) VALUES (?, ?, ?, ?)",
-                (os.environ.get("HRM_UI_USERNAME", "admin"),
-                 hash_secret(os.environ.get("HRM_UI_PASSWORD", "hrm12345")),
-                 "Operator HRM", now),
+                """
+                INSERT OR IGNORE INTO users (username, password_hash, display_name, role, employee_code, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (uname, hash_secret(upass), dname, role, ecode, now),
             )
+        conn.execute("UPDATE users SET role = 'HR_MANAGER' WHERE COALESCE(role, '') = ''")
 
         existing_profile = conn.execute("SELECT theme_key FROM company_profile WHERE id = 1").fetchone()
         if not existing_profile or force_reset:

@@ -852,6 +852,8 @@ function renderOvertime() {
   }).join("") : emptyRow(7, "Belum ada data lembur pada periode ini.");
 }
 
+const CAN_DECIDE_LEAVE = {{ 'true' if current_user and current_user.role == 'HR_MANAGER' else 'false' }};
+
 /* ---------- cuti ---------- */
 function renderLeaves() {
   const rows = state.leaves;
@@ -883,10 +885,12 @@ function renderLeaves() {
       <td>${statusBadge(l.status)}</td>
       <td class="text-slate-600"><div class="w-48 truncate" title="${esc(l.reason)}">${esc(l.reason)}</div></td>
       <td class="text-right whitespace-nowrap ui-sticky-right">
-        ${l.status === "PENDING" ? `
+        ${l.status === "PENDING" ? (
+          CAN_DECIDE_LEAVE ? `
           <button type="button" onclick="decideLeave(${l.id}, 'REJECTED')" class="ui-btn ui-btn-outline ui-btn-sm text-rose-700">Tolak</button>
           <button type="button" onclick="decideLeave(${l.id}, 'APPROVED')" class="ui-btn ui-btn-primary ui-btn-sm">Setujui</button>
-        ` : `<span class="text-xs text-slate-500">oleh ${esc(l.reviewed_by || "-")}</span>`}
+        ` : `<span class="text-xs text-amber-700 font-medium">Menunggu HR Manager</span>`
+        ) : `<span class="text-xs text-slate-500">oleh ${esc(l.reviewed_by || "-")}</span>`}
       </td>
     </tr>`;
   }).join("") : emptyRow(6, "Belum ada pengajuan cuti.");

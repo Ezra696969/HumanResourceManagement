@@ -6,8 +6,9 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from hrm_app.auth import (SESSION_COOKIE, SESSION_TTL_SECONDS, authenticate_user,
-                          close_session, create_session, session_for)
+from hrm_app.auth import (ROLE_LABELS, SESSION_COOKIE, SESSION_TTL_SECONDS,
+                          authenticate_user, close_session, create_session,
+                          session_for)
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
 
@@ -43,10 +44,30 @@ def _safe_next(target: str | None) -> str:
     return path if path.startswith("/") and not path.startswith("//") else "/"
 
 
+def _forbidden_page(request: Request, user: dict, allowed_roles: tuple[str, ...]) -> HTMLResponse:
+    ctx = _base_context(request, "forbidden", "Akses Ditolak (403)")
+    ctx["current_user"] = user
+    ctx["required_role_labels"] = [ROLE_LABELS.get(r, r) for r in allowed_roles]
+    return templates.TemplateResponse(request, "403.html", ctx, status_code=403)
+
+
+def _check_page_role(request: Request, *allowed_roles: str):
+    user = session_for(request)
+    if not user:
+        return RedirectResponse(url="/login", status_code=303)
+    if user.get("role") not in allowed_roles:
+        return _forbidden_page(request, user, allowed_roles)
+    return None
+
+
 @web_router.get("/login", response_class=HTMLResponse)
 def page_login(request: Request, next: str = "/"):
-    if session_for(request):
-        return RedirectResponse(url=_safe_next(next), status_code=303)
+    user = session_for(request)
+    if user:
+        target = _safe_next(next)
+        if user.get("role") == "EMPLOYEE" and target == "/":
+            target = "/ess"
+        return RedirectResponse(url=target, status_code=303)
     return templates.TemplateResponse(
         request, "login.html", {"request": request, "error": None, "next": _safe_next(next)}
     )
@@ -61,7 +82,10 @@ def submit_login(request: Request, username: str = Form(""), password: str = For
             {"request": request, "error": "Username atau password salah.", "next": _safe_next(next)},
             status_code=401,
         )
-    response = RedirectResponse(url=_safe_next(next), status_code=303)
+    target = _safe_next(next)
+    if user.get("role") == "EMPLOYEE" and target == "/":
+        target = "/ess"
+    response = RedirectResponse(url=target, status_code=303)
     response.set_cookie(SESSION_COOKIE, create_session(user), httponly=True,
                         samesite="lax", max_age=SESSION_TTL_SECONDS)
     return response
@@ -78,26 +102,44 @@ def logout(request: Request):
 
 @web_router.get("/", response_class=HTMLResponse)
 def page_dashboard(request: Request):
+    user = session_for(request)
+    if user and user.get("role") == "EMPLOYEE":
+        return RedirectResponse(url="/ess", status_code=303)
+    denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
+    if denied:
+        return denied
     return templates.TemplateResponse(request, "dashboard.html", _base_context(request, "dashboard", "Dashboard Eksekutif HRM"))
 
 
 @web_router.get("/employees", response_class=HTMLResponse)
 def page_employees(request: Request):
+    denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
+    if denied:
+        return denied
     return templates.TemplateResponse(request, "employees.html", _base_context(request, "employees", "Karyawan & Organisasi"))
 
 
 @web_router.get("/attendance", response_class=HTMLResponse)
 def page_attendance(request: Request):
+    denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
+    if denied:
+        return denied
     return templates.TemplateResponse(request, "attendance.html", _base_context(request, "attendance", "Absensi, Lembur & Cuti"))
 
 
 @web_router.get("/recruitment", response_class=HTMLResponse)
 def page_recruitment(request: Request):
+    denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
+    if denied:
+        return denied
     return templates.TemplateResponse(request, "recruitment.html", _base_context(request, "recruitment", "Rekrutmen & Manpower"))
 
 
 @web_router.get("/bonus", response_class=HTMLResponse)
 def page_bonus(request: Request):
+    denied = _check_page_role(request, "HR_MANAGER")
+    if denied:
+        return denied
     return templates.TemplateResponse(
         request, "bonus.html", _base_context(request, "bonus", "Sistem Bonus & Insentif (Manufaktur)")
     )
@@ -105,9 +147,23 @@ def page_bonus(request: Request):
 
 @web_router.get("/payroll", response_class=HTMLResponse)
 def page_payroll(request: Request):
+    denied = _check_page_role(request, "HR_MANAGER")
+    if denied:
+        return denied
     return templates.TemplateResponse(request, "payroll.html", _base_context(request, "payroll", "Penggajian (Payroll) Terintegrasi"))
 
 
 @web_router.get("/integration", response_class=HTMLResponse)
 def page_integration(request: Request):
+    denied = _check_page_role(request, "HR_MANAGER")
+    if denied:
+        return denied
     return templates.TemplateResponse(request, "integration.html", _base_context(request, "integration", "Integration Hub & Audit Log"))
+
+
+@web_router.get("/ess", response_class=HTMLResponse)
+def page_ess(request: Request):
+    denied = _check_page_role(request, "EMPLOYEE", "HR_MANAGER")
+    if denied:
+        return denied
+    return templates.TemplateResponse(request, "ess.html", _base_context(request, "ess", "Portal Karyawan (ESS)"))

@@ -27,6 +27,7 @@ class EmployeeCreate(BaseModel):
     bank_account: str = ""
     leave_quota: int = Field(default=12, ge=0)
     k3_expiry_date: Optional[str] = Field(default=None, description="Tanggal kedaluwarsa sertifikat K3 (YYYY-MM-DD), kosongkan bila belum ada")
+    ptkp_status: Literal["TK/0", "TK/1", "TK/2", "TK/3", "K/0", "K/1", "K/2", "K/3"] = "TK/0"
     npwp: str = ""
     bpjs_number: str = ""
     notes: str = ""
@@ -50,6 +51,7 @@ class EmployeeUpdate(BaseModel):
     leave_quota: Optional[int] = Field(default=None, ge=0)
     k3_expiry_date: Optional[str] = None
     resign_date: Optional[str] = Field(default=None, description="Tanggal keluar (YYYY-MM-DD); gaji bulan itu dibayar prorata")
+    ptkp_status: Optional[Literal["TK/0", "TK/1", "TK/2", "TK/3", "K/0", "K/1", "K/2", "K/3"]] = None
     npwp: Optional[str] = None
     bpjs_number: Optional[str] = None
     notes: Optional[str] = None
@@ -82,6 +84,13 @@ class LeaveCreate(BaseModel):
     days_count: Optional[int] = Field(
         default=None, ge=1, description="Diabaikan: dihitung ulang server dari hari kerja Senin–Jumat dalam rentang tanggal."
     )
+    reason: str = Field(..., min_length=3)
+
+
+class EssLeaveCreate(BaseModel):
+    leave_type: Literal["TAHUNAN", "SAKIT", "MELAHIRKAN", "KHUSUS"] = "TAHUNAN"
+    start_date: str
+    end_date: str
     reason: str = Field(..., min_length=3)
 
 
@@ -118,6 +127,7 @@ class ApplicantStageUpdate(BaseModel):
     # Data offering & onboarding: wajib lengkap sebelum pelamar bisa diaktifkan sebagai karyawan (HIRED).
     offered_salary: Optional[int] = Field(default=None, ge=0, description="Gaji pokok aktual hasil offering")
     start_date: Optional[str] = Field(default=None, description="Tanggal efektif mulai kerja (YYYY-MM-DD)")
+    ptkp_status: Literal["TK/0", "TK/1", "TK/2", "TK/3", "K/0", "K/1", "K/2", "K/3"] = "TK/0"
     npwp: Optional[str] = None
     bpjs_number: Optional[str] = None
 

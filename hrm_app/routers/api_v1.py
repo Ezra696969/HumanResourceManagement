@@ -7,7 +7,15 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from hrm_app.auth import get_current_partner, hash_secret, issue_access_token, record_integration_log, require_scope
+from hrm_app.auth import (
+    get_current_partner,
+    hash_secret,
+    issue_access_token,
+    record_integration_log,
+    require_roles,
+    require_scope,
+    resolve_ess_employee,
+)
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
 from hrm_app.schemas import (
@@ -19,6 +27,7 @@ from hrm_app.schemas import (
     BonusKpiUpdateRequest,
     EmployeeCreate,
     EmployeeUpdate,
+    EssLeaveCreate,
     InboundClientCreate,
     LeaveCreate,
     LeaveDecision,
@@ -687,14 +696,19 @@ def external_logs_summary(
 # INTERNAL HRM API (Untuk Web UI & Pengelolaan Modul HRM Lengkap)
 # ==============================================================================
 
-@router.get("/api/v1/system/profile", tags=["Internal HRM - System"])
+@router.get("/api/v1/auth/me", tags=["Internal HRM - System"])
+def get_current_user_info(user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "HR_ADMIN", "EMPLOYEE"))) -> dict[str, Any]:
+    return user
+
+
+@router.get("/api/v1/system/profile", tags=["Internal HRM - System"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN", "EMPLOYEE"))])
 def get_system_profile() -> dict[str, Any]:
     with db_session() as conn:
         prof = dict(conn.execute("SELECT * FROM company_profile WHERE id = 1").fetchone())
     return {"profile": prof}
 
 
-@router.get("/api/v1/dashboard", tags=["Internal HRM - Dashboard"])
+@router.get("/api/v1/dashboard", tags=["Internal HRM - Dashboard"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def get_dashboard_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     with db_session() as conn:
         prof = dict(conn.execute("SELECT * FROM company_profile WHERE id = 1").fetchone())
@@ -783,7 +797,7 @@ def get_dashboard_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     }
 
 
-@router.get("/api/v1/departments", tags=["Internal HRM - Organisasi"])
+@router.get("/api/v1/departments", tags=["Internal HRM - Organisasi"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def list_departments() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
@@ -798,7 +812,7 @@ def list_departments() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-@router.get("/api/v1/employees", tags=["Internal HRM - Karyawan"])
+@router.get("/api/v1/employees", tags=["Internal HRM - Karyawan"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def list_employees(
     department_id: Optional[int] = None,
     integration_role: Optional[str] = None,
@@ -834,7 +848,7 @@ def list_employees(
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
 
-@router.post("/api/v1/employees", status_code=201, tags=["Internal HRM - Karyawan"])
+@router.post("/api/v1/employees", status_code=201, tags=["Internal HRM - Karyawan"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     labor_cat = payload.labor_category or infer_labor_category(payload.position_title, payload.integration_role)
@@ -847,15 +861,15 @@ def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
                     employee_code, full_name, email, phone, department_id, position_title,
                     employment_type, integration_role, labor_category, status, join_date, base_salary,
                     fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, k3_expiry_date,
-                    npwp, bpjs_number, notes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ptkp_status, npwp, bpjs_number, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     emp_code, payload.full_name, payload.email, payload.phone, payload.department_id,
                     payload.position_title, payload.employment_type, payload.integration_role, labor_cat, payload.status,
                     payload.join_date, payload.base_salary, payload.fixed_allowance, payload.overtime_rate,
                     payload.bank_name, payload.bank_account, payload.leave_quota, payload.k3_expiry_date,
-                    payload.npwp, payload.bpjs_number, payload.notes, now,
+                    payload.ptkp_status, payload.npwp, payload.bpjs_number, payload.notes, now,
                 ),
             )
             new_id = int(cur.lastrowid)
@@ -872,7 +886,7 @@ def create_employee(payload: EmployeeCreate) -> dict[str, Any]:
     return dict(row)
 
 
-@router.put("/api/v1/employees/{emp_id}", tags=["Internal HRM - Karyawan"])
+@router.put("/api/v1/employees/{emp_id}", tags=["Internal HRM - Karyawan"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def update_employee(emp_id: int, payload: EmployeeUpdate) -> dict[str, Any]:
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not updates:
@@ -907,7 +921,7 @@ def update_employee(emp_id: int, payload: EmployeeUpdate) -> dict[str, Any]:
     return dict(row)
 
 
-@router.delete("/api/v1/employees/{emp_id}", tags=["Internal HRM - Karyawan"])
+@router.delete("/api/v1/employees/{emp_id}", tags=["Internal HRM - Karyawan"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def deactivate_or_delete_employee(emp_id: int, resign_date: Optional[str] = None) -> dict[str, Any]:
     """Menonaktifkan karyawan (riwayat payroll tetap). Gaji bulan keluar tetap dibayar prorata s/d resign_date."""
     try:
@@ -927,7 +941,7 @@ def deactivate_or_delete_employee(emp_id: int, resign_date: Optional[str] = None
 # ABSENSI, LEMBUR & CUTI
 # ==============================================================================
 
-@router.get("/api/v1/attendance", tags=["Internal HRM - Absensi & Cuti"])
+@router.get("/api/v1/attendance", tags=["Internal HRM - Absensi & Cuti"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def list_attendance(period: Optional[str] = None) -> list[dict[str, Any]]:
     sql = """
         SELECT a.*, e.employee_code, e.full_name, d.name AS department_name
@@ -945,7 +959,7 @@ def list_attendance(period: Optional[str] = None) -> list[dict[str, Any]]:
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
 
-@router.post("/api/v1/attendance", status_code=201, tags=["Internal HRM - Absensi & Cuti"])
+@router.post("/api/v1/attendance", status_code=201, tags=["Internal HRM - Absensi & Cuti"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def upsert_attendance(payload: AttendanceCreate) -> dict[str, Any]:
     with db_session() as conn:
         try:
@@ -975,7 +989,7 @@ def upsert_attendance(payload: AttendanceCreate) -> dict[str, Any]:
     return dict(row)
 
 
-@router.post("/api/v1/attendance/sync-scm", tags=["Internal HRM - Absensi & Cuti"])
+@router.post("/api/v1/attendance/sync-scm", tags=["Internal HRM - Absensi & Cuti"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def sync_overtime_from_scm(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     """Menarik catatan jam lembur operasional dari server SCM (Kelompok 8)."""
     res = fetch_scm_overtime(period)
@@ -984,7 +998,7 @@ def sync_overtime_from_scm(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     return res
 
 
-@router.get("/api/v1/leaves", tags=["Internal HRM - Absensi & Cuti"])
+@router.get("/api/v1/leaves", tags=["Internal HRM - Absensi & Cuti"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def list_leaves() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
@@ -999,11 +1013,17 @@ def list_leaves() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-@router.post("/api/v1/leaves", status_code=201, tags=["Internal HRM - Absensi & Cuti"])
-def create_leave_request(payload: LeaveCreate) -> dict[str, Any]:
+def _create_leave_request_for_employee(
+    employee_id: int,
+    leave_type: str,
+    start_date: str,
+    end_date: str,
+    reason: str,
+) -> dict[str, Any]:
+    """Membuat pengajuan cuti dengan validasi hari kerja Senin–Jumat, bentrok tanggal, dan kuota."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        start_d, end_d = parse_date(payload.start_date), parse_date(payload.end_date)
+        start_d, end_d = parse_date(start_date), parse_date(end_date)
     except ValueError:
         raise HTTPException(status_code=400, detail="Format tanggal cuti harus YYYY-MM-DD.")
     if end_d < start_d:
@@ -1012,7 +1032,7 @@ def create_leave_request(payload: LeaveCreate) -> dict[str, Any]:
     if days_count == 0:
         raise HTTPException(status_code=400, detail="Rentang cuti tidak mengandung hari kerja (Senin–Jumat).")
     with db_session() as conn:
-        emp = conn.execute("SELECT leave_quota FROM employees WHERE id = ?", (payload.employee_id,)).fetchone()
+        emp = conn.execute("SELECT leave_quota FROM employees WHERE id = ?", (employee_id,)).fetchone()
         if not emp:
             raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
         overlap = conn.execute(
@@ -1021,7 +1041,7 @@ def create_leave_request(payload: LeaveCreate) -> dict[str, Any]:
             WHERE employee_id = ? AND status IN ('PENDING', 'APPROVED') AND start_date <= ? AND end_date >= ?
             ORDER BY id LIMIT 1
             """,
-            (payload.employee_id, end_d.isoformat(), start_d.isoformat()),
+            (employee_id, end_d.isoformat(), start_d.isoformat()),
         ).fetchone()
         if overlap:
             raise HTTPException(
@@ -1031,21 +1051,33 @@ def create_leave_request(payload: LeaveCreate) -> dict[str, Any]:
                     f"({overlap['start_date']} s/d {overlap['end_date']}, {overlap['status']})."
                 ),
             )
-        if payload.leave_type == "TAHUNAN" and days_count > emp["leave_quota"]:
+        if leave_type == "TAHUNAN" and days_count > emp["leave_quota"]:
             raise HTTPException(status_code=400, detail=f"Sisa kuota cuti ({emp['leave_quota']} hari) tidak mencukupi untuk {days_count} hari kerja.")
         cur = conn.execute(
             """
             INSERT INTO leave_requests (employee_id, leave_type, start_date, end_date, days_count, reason, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
             """,
-            (payload.employee_id, payload.leave_type, start_d.isoformat(), end_d.isoformat(), days_count, payload.reason, now),
+            (employee_id, leave_type, start_d.isoformat(), end_d.isoformat(), days_count, reason, now),
         )
         row = conn.execute("SELECT * FROM leave_requests WHERE id = ?", (cur.lastrowid,)).fetchone()
     return dict(row)
 
 
+@router.post("/api/v1/leaves", status_code=201, tags=["Internal HRM - Absensi & Cuti"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
+def create_leave_request(payload: LeaveCreate) -> dict[str, Any]:
+    return _create_leave_request_for_employee(
+        payload.employee_id, payload.leave_type, payload.start_date, payload.end_date, payload.reason,
+    )
+
+
 @router.patch("/api/v1/leaves/{leave_id}", tags=["Internal HRM - Absensi & Cuti"])
-def decide_leave_request(leave_id: int, payload: LeaveDecision) -> dict[str, Any]:
+def decide_leave_request(
+    leave_id: int,
+    payload: LeaveDecision,
+    user: dict[str, Any] = Depends(require_roles("HR_MANAGER")),
+) -> dict[str, Any]:
+    reviewer = user.get("display_name") or payload.reviewed_by if payload.reviewed_by == "HR Manager" else payload.reviewed_by
     with db_session() as conn:
         leave = conn.execute("SELECT * FROM leave_requests WHERE id = ?", (leave_id,)).fetchone()
         if not leave:
@@ -1060,7 +1092,7 @@ def decide_leave_request(leave_id: int, payload: LeaveDecision) -> dict[str, Any
             )
         conn.execute(
             "UPDATE leave_requests SET status = ?, reviewed_by = ? WHERE id = ?",
-            (payload.status, payload.reviewed_by, leave_id),
+            (payload.status, reviewer, leave_id),
         )
         days_written = 0
         if payload.status == "APPROVED":
@@ -1076,7 +1108,7 @@ def decide_leave_request(leave_id: int, payload: LeaveDecision) -> dict[str, Any
 # REKRUTMEN & MANPOWER REQUEST (Terintegrasi dengan SCM & Keuangan)
 # ==============================================================================
 
-@router.get("/api/v1/manpower-requests", tags=["Internal HRM - Rekrutmen"])
+@router.get("/api/v1/manpower-requests", tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def list_manpower_requests() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
@@ -1092,7 +1124,7 @@ def list_manpower_requests() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-@router.post("/api/v1/manpower-requests", status_code=201, tags=["Internal HRM - Rekrutmen"])
+@router.post("/api/v1/manpower-requests", status_code=201, tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def create_manpower_request(payload: ManpowerRequestCreate) -> dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with db_session() as conn:
@@ -1129,7 +1161,7 @@ def create_manpower_request(payload: ManpowerRequestCreate) -> dict[str, Any]:
     return dict(row)
 
 
-@router.get("/api/v1/budgets/{cost_center}/remaining", tags=["Internal HRM - Rekrutmen"])
+@router.get("/api/v1/budgets/{cost_center}/remaining", tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def get_budget_remaining(cost_center: str, period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     """Memeriksa sisa anggaran cost center tertentu di Sistem Keuangan (Kelompok 2)."""
     res = check_budget_remaining_from_finance(cost_center, period)
@@ -1139,7 +1171,7 @@ def get_budget_remaining(cost_center: str, period: str = DEFAULT_PERIOD) -> dict
     return res["data"]
 
 
-@router.post("/api/v1/manpower-requests/{req_id}/check-budget", tags=["Internal HRM - Rekrutmen"])
+@router.post("/api/v1/manpower-requests/{req_id}/check-budget", tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def check_manpower_budget(req_id: int) -> dict[str, Any]:
     """Mengajukan BudgetReservation rekrutmen ke Sistem Keuangan (Kelompok 2)."""
     with db_session() as conn:
@@ -1161,7 +1193,7 @@ def check_manpower_budget(req_id: int) -> dict[str, Any]:
     return res
 
 
-@router.get("/api/v1/applicants", tags=["Internal HRM - Rekrutmen"])
+@router.get("/api/v1/applicants", tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def list_applicants() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
@@ -1179,7 +1211,7 @@ def list_applicants() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-@router.post("/api/v1/applicants", status_code=201, tags=["Internal HRM - Rekrutmen"])
+@router.post("/api/v1/applicants", status_code=201, tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def create_applicant(payload: ApplicantCreate) -> dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with db_session() as conn:
@@ -1207,7 +1239,7 @@ ONBOARDING_FIELD_LABELS = {
 }
 
 
-@router.patch("/api/v1/applicants/{app_id}/stage", tags=["Internal HRM - Rekrutmen"])
+@router.patch("/api/v1/applicants/{app_id}/stage", tags=["Internal HRM - Rekrutmen"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[str, Any]:
     """Memperbarui tahap pelamar; HIRED = onboarding jadi karyawan, dengan guard anggaran, kuota, dan data offering."""
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1242,10 +1274,10 @@ def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[s
         offer["start_date"] = str(offer["start_date"]).strip()
         conn.execute(
             """
-            UPDATE applicants SET offered_salary = ?, start_date = ?, bank_name = ?, bank_account = ?, npwp = ?, bpjs_number = ?
+            UPDATE applicants SET offered_salary = ?, start_date = ?, ptkp_status = ?, bank_name = ?, bank_account = ?, npwp = ?, bpjs_number = ?
             WHERE id = ?
             """,
-            (int(offer["offered_salary"] or 0), offer["start_date"], offer["bank_name"], offer["bank_account"],
+            (int(offer["offered_salary"] or 0), offer["start_date"], payload.ptkp_status, offer["bank_name"], offer["bank_account"],
              offer["npwp"], offer["bpjs_number"], app_id),
         )
 
@@ -1310,15 +1342,15 @@ def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[s
                     INSERT INTO employees (
                         employee_code, full_name, email, phone, department_id, position_title,
                         employment_type, integration_role, labor_category, status, join_date, base_salary,
-                        fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, npwp, bpjs_number,
+                        fixed_allowance, overtime_rate, bank_name, bank_account, leave_quota, ptkp_status, npwp, bpjs_number,
                         notes, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'KONTRAK', ?, ?, 'AKTIF', ?, ?, 1000000, 55000, ?, ?, 12, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'KONTRAK', ?, ?, 'AKTIF', ?, ?, 1000000, 55000, ?, ?, 12, ?, ?, ?, ?, ?)
                     """,
                     (
                         emp_code, app_row["full_name"], app_row["email"], app_row["phone"],
                         app_row["department_id"], app_row["position_title"], role, labor_cat,
                         start_d.isoformat() if start_d else offer["start_date"], int(offer["offered_salary"]),
-                        offer["bank_name"], offer["bank_account"], offer["npwp"], offer["bpjs_number"],
+                        offer["bank_name"], offer["bank_account"], payload.ptkp_status, offer["npwp"], offer["bpjs_number"],
                         f"Rekrutmen dari {app_row['requester_system']} ({app_row['request_code']})", now,
                     ),
                 )
@@ -1344,16 +1376,24 @@ def update_applicant_stage(app_id: int, payload: ApplicantStageUpdate) -> dict[s
 # PENGGAJIAN (PAYROLL ENGINE & INTEGRASI KEUANGAN / CRM / SCM)
 # ==============================================================================
 
-@router.get("/api/v1/payroll", tags=["Internal HRM - Payroll"])
+@router.get("/api/v1/payroll", tags=["Internal HRM - Payroll"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def get_all_payroll_runs() -> list[dict[str, Any]]:
     return list_payroll_runs()
 
 
 @router.get("/api/v1/payroll/payslip/{item_id}", tags=["Internal HRM - Payroll"])
-def get_payslip(item_id: int) -> dict[str, Any]:
+def get_payslip(
+    item_id: int,
+    user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "EMPLOYEE")),
+) -> dict[str, Any]:
     item = get_payslip_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Slip gaji tidak ditemukan")
+    if user.get("role") == "EMPLOYEE":
+        with db_session() as conn:
+            ess_emp = resolve_ess_employee(conn, user)
+        if not ess_emp or int(item["employee_id"]) != int(ess_emp["id"]):
+            raise HTTPException(status_code=403, detail="Karyawan hanya dapat membuka slip gaji miliknya sendiri.")
     # Slip diterbitkan per karyawan: cukup baris karyawan ini yang PAID, tidak menunggu satu batch.
     if item.get("payment_status") != "PAID":
         raise HTTPException(
@@ -1369,7 +1409,7 @@ def get_payslip(item_id: int) -> dict[str, Any]:
     return item
 
 
-@router.get("/api/v1/payroll/{period}", tags=["Internal HRM - Payroll"])
+@router.get("/api/v1/payroll/{period}", tags=["Internal HRM - Payroll"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def get_payroll_by_period(period: str) -> dict[str, Any]:
     run = get_payroll_run(period)
     if not run:
@@ -1377,7 +1417,7 @@ def get_payroll_by_period(period: str) -> dict[str, Any]:
     return {"exists": True, **run}
 
 
-@router.post("/api/v1/payroll/generate", tags=["Internal HRM - Payroll"])
+@router.post("/api/v1/payroll/generate", tags=["Internal HRM - Payroll"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def api_generate_payroll(payload: PayrollGenerateRequest) -> dict[str, Any]:
     try:
         return generate_payroll(payload.period, sync_external=payload.sync_external)
@@ -1385,7 +1425,7 @@ def api_generate_payroll(payload: PayrollGenerateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@router.post("/api/v1/payroll/{period}/submit-finance", tags=["Internal HRM - Payroll"])
+@router.post("/api/v1/payroll/{period}/submit-finance", tags=["Internal HRM - Payroll"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def api_submit_payroll_to_finance(period: str) -> dict[str, Any]:
     run = get_payroll_run(period)
     if not run:
@@ -1397,7 +1437,7 @@ def api_submit_payroll_to_finance(period: str) -> dict[str, Any]:
     return res
 
 
-@router.post("/api/v1/payroll/{period}/sync-finance-status", tags=["Internal HRM - Payroll"])
+@router.post("/api/v1/payroll/{period}/sync-finance-status", tags=["Internal HRM - Payroll"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def api_sync_payroll_finance_status(period: str) -> dict[str, Any]:
     run = get_payroll_run(period)
     if not run:
@@ -1410,15 +1450,97 @@ def api_sync_payroll_finance_status(period: str) -> dict[str, Any]:
 
 
 # ==============================================================================
+# PORTAL KARYAWAN (EMPLOYEE SELF-SERVICE / ESS)
+# ==============================================================================
+
+@router.get("/api/v1/ess/profile", tags=["Internal HRM - ESS Karyawan"])
+def get_ess_profile(user: dict[str, Any] = Depends(require_roles("EMPLOYEE", "HR_MANAGER"))) -> dict[str, Any]:
+    with db_session() as conn:
+        emp = resolve_ess_employee(conn, user)
+        if not emp:
+            return {
+                "user": user,
+                "employee": None,
+                "attendance": [],
+                "leaves": [],
+                "bonus_items": [],
+                "payroll_items": [],
+            }
+        emp_id = int(emp["id"])
+        attendance = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM attendance_logs WHERE employee_id = ? ORDER BY work_date DESC LIMIT 31",
+                (emp_id,),
+            ).fetchall()
+        ]
+        leaves = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM leave_requests WHERE employee_id = ? ORDER BY id DESC LIMIT 20",
+                (emp_id,),
+            ).fetchall()
+        ]
+        bonus_items = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT bi.*, br.period, br.batch_code, br.status AS batch_status
+                FROM bonus_items bi
+                JOIN bonus_runs br ON br.id = bi.bonus_run_id
+                WHERE bi.employee_id = ?
+                ORDER BY br.period DESC
+                """,
+                (emp_id,),
+            ).fetchall()
+        ]
+        payroll_items = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT pi.*, pr.period, pr.batch_code, pr.status AS batch_status, pr.finance_batch_ref
+                FROM payroll_items pi
+                JOIN payroll_runs pr ON pr.id = pi.payroll_run_id
+                WHERE pi.employee_id = ?
+                ORDER BY pr.period DESC
+                """,
+                (emp_id,),
+            ).fetchall()
+        ]
+    return {
+        "user": user,
+        "employee": emp,
+        "attendance": attendance,
+        "leaves": leaves,
+        "bonus_items": bonus_items,
+        "payroll_items": payroll_items,
+    }
+
+
+@router.post("/api/v1/ess/leaves", status_code=201, tags=["Internal HRM - ESS Karyawan"])
+def create_ess_leave(
+    payload: EssLeaveCreate,
+    user: dict[str, Any] = Depends(require_roles("EMPLOYEE", "HR_MANAGER")),
+) -> dict[str, Any]:
+    with db_session() as conn:
+        emp = resolve_ess_employee(conn, user)
+    if not emp:
+        raise HTTPException(status_code=404, detail="Belum ada profil karyawan yang terhubung dengan akun Anda.")
+    return _create_leave_request_for_employee(
+        int(emp["id"]), payload.leave_type, payload.start_date, payload.end_date, payload.reason,
+    )
+
+
+# ==============================================================================
 # SISTEM BONUS & INSENTIF (Opsi 1-3 + Verifikasi Keuangan)
 # ==============================================================================
 
-@router.get("/api/v1/bonus", tags=["Internal HRM - Bonus & Insentif"])
+@router.get("/api/v1/bonus", tags=["Internal HRM - Bonus & Insentif"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def get_all_bonus_runs() -> list[dict[str, Any]]:
     return list_bonus_runs()
 
 
-@router.get("/api/v1/bonus/{period}", tags=["Internal HRM - Bonus & Insentif"])
+@router.get("/api/v1/bonus/{period}", tags=["Internal HRM - Bonus & Insentif"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def get_bonus_by_period(period: str) -> dict[str, Any]:
     run = get_bonus_run(period)
     if not run:
@@ -1426,7 +1548,7 @@ def get_bonus_by_period(period: str) -> dict[str, Any]:
     return {"exists": True, **run}
 
 
-@router.post("/api/v1/bonus/generate", tags=["Internal HRM - Bonus & Insentif"])
+@router.post("/api/v1/bonus/generate", tags=["Internal HRM - Bonus & Insentif"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def api_generate_bonus(payload: BonusGenerateRequest) -> dict[str, Any]:
     try:
         return generate_bonus_run(payload.period, sync_external=payload.sync_external)
@@ -1434,7 +1556,7 @@ def api_generate_bonus(payload: BonusGenerateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@router.patch("/api/v1/bonus/{period}/items/{item_id}/kpi", tags=["Internal HRM - Bonus & Insentif"])
+@router.patch("/api/v1/bonus/{period}/items/{item_id}/kpi", tags=["Internal HRM - Bonus & Insentif"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def api_update_bonus_kpi(period: str, item_id: int, payload: BonusKpiUpdateRequest) -> dict[str, Any]:
     try:
         return update_bonus_item_kpi(period, item_id, payload.kpi_score, payload.followup_note)
@@ -1444,8 +1566,8 @@ def api_update_bonus_kpi(period: str, item_id: int, payload: BonusKpiUpdateReque
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@router.post("/api/v1/bonus/{period}/verify-finance", tags=["Internal HRM - Bonus & Insentif"])
-@router.post("/api/v1/bonus/{period}/request-approval", tags=["Internal HRM - Bonus & Insentif"])
+@router.post("/api/v1/bonus/{period}/verify-finance", tags=["Internal HRM - Bonus & Insentif"], dependencies=[Depends(require_roles("HR_MANAGER"))])
+@router.post("/api/v1/bonus/{period}/request-approval", tags=["Internal HRM - Bonus & Insentif"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def api_verify_bonus_finance(period: str) -> dict[str, Any]:
     """Mengajukan persetujuan + reservasi anggaran bonus ke Keuangan (bukan sekadar cek sisa saldo)."""
     try:
@@ -1477,14 +1599,14 @@ def _public_partner(row: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-@router.get("/api/v1/integration/partners", tags=["Internal HRM - Integration Hub"])
+@router.get("/api/v1/integration/partners", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def list_partners() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute("SELECT * FROM integration_partners ORDER BY group_label").fetchall()
     return [_public_partner(dict(r)) for r in rows]
 
 
-@router.put("/api/v1/integration/partners/{partner_key}", tags=["Internal HRM - Integration Hub"])
+@router.put("/api/v1/integration/partners/{partner_key}", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def update_partner(partner_key: str, payload: PartnerConfigUpdate) -> dict[str, Any]:
     with db_session() as conn:
         existing = conn.execute(
@@ -1525,7 +1647,7 @@ def update_partner(partner_key: str, payload: PartnerConfigUpdate) -> dict[str, 
     return _public_partner(updated)
 
 
-@router.post("/api/v1/integration/partners/{partner_key}/health", tags=["Internal HRM - Integration Hub"])
+@router.post("/api/v1/integration/partners/{partner_key}/health", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def check_single_partner_health(partner_key: str) -> dict[str, Any]:
     try:
         return check_partner_health(partner_key)
@@ -1533,12 +1655,12 @@ def check_single_partner_health(partner_key: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.post("/api/v1/integration/partners/health-all", tags=["Internal HRM - Integration Hub"])
+@router.post("/api/v1/integration/partners/health-all", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def check_all_partners_health() -> list[dict[str, Any]]:
     return [check_partner_health(k) for k in ("keuangan", "crm", "scm")]
 
 
-@router.get("/api/v1/integration/partners/{partner_key}/preview", tags=["Internal HRM - Integration Hub"])
+@router.get("/api/v1/integration/partners/{partner_key}/preview", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def preview_partner_data(
     partner_key: str,
     period: str = Query(default=DEFAULT_PERIOD),
@@ -1550,7 +1672,7 @@ def preview_partner_data(
         raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.get("/api/v1/integration/clients", tags=["Internal HRM - Integration Hub"])
+@router.get("/api/v1/integration/clients", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def list_inbound_clients() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
@@ -1561,7 +1683,7 @@ def list_inbound_clients() -> list[dict[str, Any]]:
             for r in rows]
 
 
-@router.post("/api/v1/integration/clients", status_code=201, tags=["Internal HRM - Integration Hub"])
+@router.post("/api/v1/integration/clients", status_code=201, tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def create_inbound_client(payload: InboundClientCreate) -> dict[str, Any]:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with db_session() as conn:
@@ -1581,7 +1703,7 @@ def create_inbound_client(payload: InboundClientCreate) -> dict[str, Any]:
             "partner_name": payload.partner_name, "is_active": 1}
 
 
-@router.delete("/api/v1/integration/clients/{client_id}", tags=["Internal HRM - Integration Hub"])
+@router.delete("/api/v1/integration/clients/{client_id}", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def delete_inbound_client(client_id: str) -> dict[str, Any]:
     with db_session() as conn:
         cur = conn.execute("DELETE FROM api_clients WHERE client_id = ?", (client_id,))
@@ -1590,7 +1712,7 @@ def delete_inbound_client(client_id: str) -> dict[str, Any]:
     return {"deleted": client_id}
 
 
-@router.get("/api/v1/integration/logs", tags=["Internal HRM - Integration Hub"])
+@router.get("/api/v1/integration/logs", tags=["Internal HRM - Integration Hub"], dependencies=[Depends(require_roles("HR_MANAGER"))])
 def list_integration_logs(limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(

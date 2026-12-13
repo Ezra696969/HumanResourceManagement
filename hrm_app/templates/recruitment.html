@@ -146,6 +146,19 @@
           <input id="hire-bpjs" inputmode="numeric" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
         </div>
       </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Status PTKP (PPh 21 TER) *</label>
+        <select id="hire-ptkp" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          <option value="TK/0">TK/0 · TER A</option>
+          <option value="TK/1">TK/1 · TER A</option>
+          <option value="TK/2">TK/2 · TER B</option>
+          <option value="TK/3">TK/3 · TER B</option>
+          <option value="K/0">K/0 · TER A</option>
+          <option value="K/1">K/1 · TER B</option>
+          <option value="K/2">K/2 · TER B</option>
+          <option value="K/3">K/3 · TER C</option>
+        </select>
+      </div>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="closeModal('hire-modal')" class="px-4 py-2 border border-slate-300 rounded-lg">Batal</button>
         <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold">Aktifkan Karyawan</button>
@@ -353,6 +366,7 @@ function openHireModal(a) {
   document.getElementById("hire-account").value = a.bank_account || "";
   document.getElementById("hire-npwp").value = a.npwp || "";
   document.getElementById("hire-bpjs").value = a.bpjs_number || "";
+  document.getElementById("hire-ptkp").value = a.ptkp_status || "TK/0";
   const warn = document.getElementById("hire-warning");
   warn.classList.remove("is-error");
   warn.textContent = "Karyawan tidak bisa diaktifkan sebelum data offering di bawah ini lengkap.";
@@ -377,6 +391,7 @@ async function submitHire(ev) {
     start_date: val("hire-start"),
     hire_bank_name: val("hire-bank"),
     hire_bank_account: val("hire-account"),
+    ptkp_status: val("hire-ptkp") || "TK/0",
     npwp: val("hire-npwp"),
     bpjs_number: val("hire-bpjs"),
   };

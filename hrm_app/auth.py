@@ -183,18 +183,89 @@ def require_scope(required: str):
 
 
 # ---------------------------------------------------------------------------
-# Login UI operator (bukan untuk mitra; mitra memakai Bearer di /api/v1/external)
+# Login UI & RBAC 3 Peran (HR_MANAGER, HR_ADMIN, EMPLOYEE)
 # ---------------------------------------------------------------------------
+VALID_ROLES = ("HR_MANAGER", "HR_ADMIN", "EMPLOYEE")
+ROLE_LABELS = {
+    "HR_MANAGER": "HR Manager",
+    "HR_ADMIN": "HR Admin",
+    "EMPLOYEE": "Karyawan (ESS)",
+}
+
+
 def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
-    """Cocokkan kredensial operator dengan tabel users. Password disimpan sebagai hash scrypt."""
+    """Cocokkan kredensial pengguna dengan tabel users beserta peran RBAC-nya."""
     with db_session() as conn:
         row = conn.execute(
-            "SELECT username, password_hash, display_name FROM users WHERE username = ?",
+            """
+            SELECT username, password_hash, display_name,
+                   COALESCE(NULLIF(role, ''), 'HR_MANAGER') AS role,
+                   COALESCE(employee_code, '') AS employee_code
+            FROM users WHERE username = ?
+            """,
             (username,),
         ).fetchone()
     if not row or not verify_secret(password, row["password_hash"]):
         return None
-    return {"username": row["username"], "display_name": row["display_name"] or row["username"]}
+    role = row["role"] if row["role"] in VALID_ROLES else "HR_MANAGER"
+    return {
+        "username": row["username"],
+        "display_name": row["display_name"] or row["username"],
+        "role": role,
+        "role_label": ROLE_LABELS.get(role, role),
+        "employee_code": row["employee_code"],
+    }
+
+
+def require_roles(*allowed_roles: str):
+    """Dependency FastAPI: memastikan pengguna UI/API internal memiliki peran RBAC yang diizinkan."""
+    allowed = tuple(allowed_roles)
+
+    def _check(request: Request) -> dict[str, Any]:
+        user = session_for(request)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Login diperlukan",
+            )
+        if user.get("role") not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Akses ditolak: peran '{user.get('role_label') or user.get('role')}' "
+                    f"tidak diizinkan untuk aksi ini (wajib: {', '.join(allowed)})."
+                ),
+            )
+        return user
+
+    return _check
+
+
+def resolve_ess_employee(conn, user: dict[str, Any]) -> dict[str, Any] | None:
+    """Mencari profil karyawan milik akun EMPLOYEE (berdasarkan employee_code atau karyawan aktif pertama)."""
+    ecode = str(user.get("employee_code") or "").strip()
+    row = None
+    if ecode:
+        row = conn.execute(
+            """
+            SELECT e.*, d.code AS department_code, d.name AS department_name, d.cost_center
+            FROM employees e
+            JOIN departments d ON d.id = e.department_id
+            WHERE e.employee_code = ?
+            """,
+            (ecode,),
+        ).fetchone()
+    if not row:
+        row = conn.execute(
+            """
+            SELECT e.*, d.code AS department_code, d.name AS department_name, d.cost_center
+            FROM employees e
+            JOIN departments d ON d.id = e.department_id
+            ORDER BY CASE WHEN e.status != 'NONAKTIF' THEN 0 ELSE 1 END, e.id
+            LIMIT 1
+            """
+        ).fetchone()
+    return dict(row) if row else None
 
 
 def create_session(user: dict[str, Any]) -> str:

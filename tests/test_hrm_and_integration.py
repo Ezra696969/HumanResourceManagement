@@ -141,7 +141,7 @@ def test_clean_startup_has_zero_synthetic_data_and_no_theme_switch(tmp_path, mon
 
 def test_all_web_pages_render_200(hrm_client: TestClient):
     emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-    for route in ("/", "/employees", "/attendance", "/recruitment", "/bonus", "/payroll", "/integration"):
+    for route in ("/", "/employees", "/attendance", "/recruitment", "/bonus", "/payroll", "/integration", "/ess"):
         resp = hrm_client.get(route)
         assert resp.status_code == 200, f"Gagal merender {route}"
         assert "pg-sidebar" in resp.text
@@ -1407,3 +1407,131 @@ def test_scm_daily_overtime_no_double_count_and_per_employee_payment(hrm_client:
     finally:
         for srv in servers:
             srv.should_exit = True
+
+
+def test_pph21_ter_pp58_and_full_bpjs_calculation(hrm_client: TestClient):
+    """Memastikan PPh 21 TER PP 58/2023 (A/B/C) & BPJS lengkap (karyawan vs perusahaan) akurat & kompatibel dengan Keuangan."""
+    from hrm_app.services.tax_bpjs import calculate_tax_and_bpjs
+
+    # 1. Uji unit kalkulator resmi: TK/0 (TER A), K/1 (TER B), K/3 (TER C) + cap BPJS & JKK pabrik
+    res_a = calculate_tax_and_bpjs(15_000_000, 15_000_000, ptkp_status="TK/0", labor_category="DIRECT_LABOR")
+    assert res_a["bpjs_kes_emp"] == 120_000  # cap Rp 12 jt * 1%
+    assert res_a["bpjs_jht_emp"] == 300_000  # 2% * 15 jt (tanpa cap)
+    assert res_a["bpjs_jp_emp"] == 105_474   # cap Rp 10.547.400 * 1%
+    assert res_a["bpjs_deduction"] == 120_000 + 300_000 + 105_474
+    assert res_a["bpjs_kes_comp"] == 480_000  # cap 12 jt * 4%
+    assert res_a["bpjs_jht_comp"] == 555_000  # 3.7% * 15 jt
+    assert res_a["bpjs_jp_comp"] == 210_948   # cap 10.547.400 * 2%
+    assert res_a["bpjs_jkk_comp"] == round(15_000_000 * 0.0089)  # risiko pabrik 0.89%
+    assert res_a["bpjs_jkm_comp"] == 45_000   # 0.30% * 15 jt
+    assert res_a["ter_category"] == "A"
+    assert res_a["taxable_gross"] == 15_000_000 + 480_000 + res_a["bpjs_jkk_comp"] + 45_000
+    assert res_a["tax_pph21"] == round(res_a["taxable_gross"] * res_a["ter_rate_pct"] / 100.0)
+
+    res_b = calculate_tax_and_bpjs(10_000_000, 10_000_000, ptkp_status="K/1", labor_category="INDIRECT_LABOR")
+    assert res_b["ter_category"] == "B"
+    assert res_b["bpjs_jkk_comp"] == 24_000  # risiko kantor/indirect 0.24%
+
+    res_c = calculate_tax_and_bpjs(10_000_000, 10_000_000, ptkp_status="K/3", labor_category="COMMERCIAL_SALES")
+    assert res_c["ter_category"] == "C"
+    assert res_c["tax_pph21"] <= res_b["tax_pph21"]
+
+    # 2. Uji integrasi Payroll + kontrak Keuangan
+    depts = {d["code"]: d["id"] for d in hrm_client.get("/api/v1/departments").json()}
+    created = hrm_client.post("/api/v1/employees", json={
+        "employee_code": "EMP-TER1", "full_name": "Karyawan TER C", "email": "terc@panata.co.id",
+        "department_id": depts["PRD"], "position_title": "Operator Mesin Press", "labor_category": "DIRECT_LABOR",
+        "join_date": "2026-01-01", "base_salary": 12_000_000, "fixed_allowance": 3_000_000,
+        "ptkp_status": "K/3", "bank_name": "BCA", "bank_account": "1234567890",
+    })
+    assert created.status_code == 201 and created.json()["ptkp_status"] == "K/3"
+
+    pg = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
+    assert pg.status_code == 200
+    it = next(i for i in pg.json()["payroll_run"]["items"] if i["employee_code"] == "EMP-TER1")
+    assert it["ptkp_status"] == "K/3"
+    assert it["ter_category"] == "C"
+    assert it["bpjs_deduction"] == it["bpjs_kes_emp"] + it["bpjs_jht_emp"] + it["bpjs_jp_emp"]
+    assert it["bpjs_company_total"] == (
+        it["bpjs_kes_comp"] + it["bpjs_jht_comp"] + it["bpjs_jp_comp"] + it["bpjs_jkk_comp"] + it["bpjs_jkm_comp"]
+    )
+    assert it["bpjs_company_total"] > 0
+
+    p_fin = _free_port()
+    s_fin = _start_uvicorn_bg(fin_app, p_fin)
+    try:
+        keu = next(p for p in hrm_client.get("/api/v1/integration/partners").json() if p["partner_key"] == "keuangan")
+        assert hrm_client.put("/api/v1/integration/partners/keuangan", json={
+            "base_url": f"http://127.0.0.1:{p_fin}", "auth_type": keu["auth_type"],
+            "token_endpoint": keu["token_endpoint"], "client_id": keu["client_id"], "client_secret": "",
+            "api_key_header": keu["api_key_header"], "api_key_value": "", "endpoints": keu["endpoints"],
+            "field_mapping": keu["field_mapping"], "is_active": True,
+        }).status_code == 200
+        sub = hrm_client.post("/api/v1/payroll/2026-11/submit-finance")
+        assert sub.status_code == 200
+    finally:
+        reset_mock_state()
+        s_fin.should_exit = True
+
+
+def test_rbac_segregation_of_duties_and_ess_portal(tmp_path, monkeypatch):
+    """Memastikan RBAC 3 peran (HR_MANAGER, HR_ADMIN, EMPLOYEE) menegakkan pemisahan wewenang & portal ESS."""
+    test_db = tmp_path / "rbac.db"
+    monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
+    monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
+    ACTIVE_TOKENS.clear()
+    seed_database(force_reset=True, preserve_partners=False, db_path=test_db)
+    _seed_test_manufacturing_records(test_db)
+    app = create_app()
+
+    with (
+        TestClient(app) as mgr,
+        TestClient(app) as staff,
+        TestClient(app) as emp,
+    ):
+        assert mgr.post("/login", data={"username": "admin", "password": "hrm12345"}).status_code == 200
+        assert staff.post("/login", data={"username": "hrstaff", "password": "hrstaff123"}).status_code == 200
+        emp_login = emp.post("/login", data={"username": "karyawan", "password": "karyawan123"}, follow_redirects=False)
+        assert emp_login.status_code == 303 and emp_login.headers["location"] == "/ess"
+
+        # 1. HR_ADMIN boleh operasional harian, tetapi DIBLOKIR (403) untuk approval cuti, bonus, payroll & integration
+        assert staff.get("/api/v1/employees").status_code == 200
+        assert staff.get("/").status_code == 200
+        assert staff.get("/payroll").status_code == 403
+        assert staff.get("/bonus").status_code == 403
+        assert staff.get("/integration").status_code == 403
+        assert staff.post("/api/v1/bonus/generate", json={"period": "2026-11", "sync_external": False}).status_code == 403
+        assert staff.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False}).status_code == 403
+        assert staff.get("/api/v1/integration/partners").status_code == 403
+
+        # Karyawan EMP-001 mengajukan cuti lewat portal ESS, HR_ADMIN tidak boleh approve, hanya HR_MANAGER yang boleh
+        ess_prof = emp.get("/api/v1/ess/profile")
+        assert ess_prof.status_code == 200
+        assert ess_prof.json()["employee"]["employee_code"] == "EMP-001"
+        lv = emp.post("/api/v1/ess/leaves", json={
+            "leave_type": "TAHUNAN", "start_date": "2026-11-23", "end_date": "2026-11-24", "reason": "Urusan keluarga",
+        })
+        assert lv.status_code == 201
+        lv_id = lv.json()["id"]
+        assert staff.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 403
+        assert emp.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 403
+
+        # 2. EMPLOYEE diblokir dari API & halaman internal HR, dan hanya boleh melihat slip gajinya sendiri
+        assert emp.get("/", follow_redirects=False).status_code == 303
+        assert emp.get("/ess").status_code == 200
+        assert emp.get("/employees").status_code == 403
+        assert emp.get("/api/v1/employees").status_code == 403
+        assert emp.get("/api/v1/payroll/2026-11").status_code == 403
+        assert emp.get("/api/v1/integration/partners").status_code == 403
+
+        # 3. HR_MANAGER menyetujui cuti, menghitung payroll, & Keuangan menandai PAID -> EMP-001 bisa buka slipnya sendiri
+        assert mgr.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 200
+        pg = mgr.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
+        assert pg.status_code == 200
+        items = {i["employee_code"]: i for i in pg.json()["payroll_run"]["items"]}
+        with db_mod.db_session(test_db) as conn:
+            conn.execute("UPDATE payroll_runs SET status = 'PAID' WHERE period = '2026-11'")
+            conn.execute("UPDATE payroll_items SET payment_status = 'PAID'")
+
+        assert emp.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 200
+        assert emp.get(f"/api/v1/payroll/payslip/{items['EMP-002']['id']}").status_code == 403
