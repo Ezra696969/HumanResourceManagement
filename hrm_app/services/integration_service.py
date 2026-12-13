@@ -415,24 +415,23 @@ def submit_payroll_to_finance(payroll_run: dict[str, Any], items: list[dict[str,
     fmap_cfg = partner_cfg["field_mapping"]
     lines = []
     for it in items:
-        net = int(it["net_salary"])
-        tax = int(it["tax_pph21"])
-        bpjs = int(it["bpjs_deduction"])
-        absent = int(it["absent_deduction"])
+        net = int(it["net_salary"]) * 100
+        tax = int(it["tax_pph21"]) * 100
+        bpjs = int(it["bpjs_deduction"]) * 100
+        absent = int(it["absent_deduction"]) * 100
         earned_gross = net + tax + bpjs  # bruto setelah potongan absen (= beban gaji di Keuangan)
+        # Keuangan menolak field di luar kontrak (extra=forbid): tunjangan shift digabung ke tunjangan
+        # tetap, sedangkan bonus lain sudah termasuk di gross_salary_minor.
         lines.append({
             "employee_code": it["employee_code"],
             "full_name": it["full_name"],
             "department_code": it.get("department_code", ""),
             "department_name": it["department_name"],
             "cost_center": _map_cost_center(it.get("cost_center", "CC-100"), fmap_cfg),
-            "labor_category": it.get("labor_category", "INDIRECT_LABOR"),
-            "base_salary_minor": int(it["base_salary"]),
-            "fixed_allowance_minor": int(it["fixed_allowance"]),
-            "shift_allowance_minor": int(it.get("shift_allowance", 0)),
-            "overtime_pay_minor": int(it["overtime_pay"]),
-            "crm_commission_minor": int(it["crm_commission"]),
-            "other_bonus_minor": int(it.get("other_bonus", 0)),
+            "base_salary_minor": int(it["base_salary"]) * 100,
+            "fixed_allowance_minor": (int(it["fixed_allowance"]) + int(it.get("shift_allowance", 0))) * 100,
+            "overtime_pay_minor": int(it["overtime_pay"]) * 100,
+            "crm_commission_minor": int(it["crm_commission"]) * 100,
             "tax_pph21_minor": tax,
             "bpjs_deduction_minor": bpjs,
             "absent_deduction_minor": absent,
@@ -597,7 +596,7 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
     partner_cfg = _get_partner("keuangan")
     mapped_cc = _map_cost_center(manpower_req.get("cost_center") or "CC-300", partner_cfg["field_mapping"])
     period = manpower_req.get("period") or DEFAULT_PERIOD
-    amount_minor = int(manpower_req["headcount"]) * int(manpower_req["estimated_salary"])
+    amount_minor = int(manpower_req["headcount"]) * int(manpower_req["estimated_salary"]) * 100
     payload = {
         "manpower_request_id": manpower_req["request_code"],
         "request_code": manpower_req["request_code"],
@@ -605,7 +604,7 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
         "department_code": manpower_req.get("department_code") or "",
         "period": period,
         "headcount": int(manpower_req["headcount"]),
-        "estimated_salary_minor": int(manpower_req["estimated_salary"]),
+        "estimated_salary_minor": int(manpower_req["estimated_salary"]) * 100,
         "amount_minor": amount_minor,
         "currency": "IDR",
         "requester_system": manpower_req["requester_system"],
@@ -634,15 +633,20 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
     raw_status = str(data.get("status") or "").upper()
     if raw_status in ("APPROVED", "PENDING_APPROVAL", "REJECTED"):
         new_status = raw_status
+    elif code == 202 or raw_status == "PENDING":
+        new_status = "PENDING_APPROVAL"
     else:
         approved = bool(data.get(fmap.get("approved_field", "approved"), False))
         new_status = "APPROVED" if approved else "REJECTED"
-    fin_ref = str(
-        data.get(fmap.get("reference_field", "finance_ref"))
-        or data.get("reservation_id")
-        or data.get("id")
-        or f"BGT-{manpower_req['request_code']}"
-    )
+    if (code == 202 or raw_status == "PENDING") and data.get("approval_id"):
+        fin_ref = f"APR-{data['approval_id']}"
+    else:
+        fin_ref = str(
+            data.get(fmap.get("reference_field", "finance_ref"))
+            or data.get("reservation_id")
+            or data.get("id")
+            or f"BGT-{manpower_req['request_code']}"
+        )
 
     with db_session() as conn:
         conn.execute(
@@ -661,6 +665,14 @@ def request_recruitment_budget_from_finance(manpower_req: dict[str, Any]) -> dic
 def invalidate_partner_token_cache(partner_key: str) -> None:
     """Menghapus cache token OAuth outbound agar kredensial baru langsung dipakai."""
     _OUTBOUND_TOKEN_CACHE.pop(partner_key, None)
+
+
+def _fmt_idr_minor(val: Any) -> str:
+    """Memformat nominal `*_minor` dari Keuangan (1 rupiah = 100 minor) menjadi string Rp."""
+    try:
+        return _fmt_idr(float(val) / 100)
+    except (TypeError, ValueError):
+        return _fmt_idr(val)
 
 
 def _fmt_idr(val: Any) -> str:
@@ -721,7 +733,7 @@ def fetch_partner_data_preview(
                     "kategori": "Anggaran Cost Center",
                     "kode": str(b_data.get("cost_center") or cc),
                     "keterangan": f"Sisa anggaran periode {b_data.get('period') or period}",
-                    "nilai": _fmt_idr(rem),
+                    "nilai": _fmt_idr_minor(rem),
                     "periode_status": str(b_data.get("period") or period),
                 })
 
@@ -776,7 +788,7 @@ def fetch_partner_data_preview(
                         "kategori": "Ringkasan Keuangan",
                         "kode": key,
                         "keterangan": f"{label} ({ket})",
-                        "nilai": _fmt_idr(summary.get(key)),
+                        "nilai": _fmt_idr_minor(summary.get(key)),
                         "periode_status": p_stat,
                     })
 
@@ -793,7 +805,7 @@ def fetch_partner_data_preview(
                         "kategori": "Laba Rugi",
                         "kode": label,
                         "keterangan": f"Komponen laba rugi periode {pl_per}",
-                        "nilai": _fmt_idr(pl.get(key)),
+                        "nilai": _fmt_idr_minor(pl.get(key)),
                         "periode_status": pl_per,
                     })
 
@@ -812,7 +824,7 @@ def fetch_partner_data_preview(
                             "kategori": "Neraca",
                             "kode": kode,
                             "keterangan": ket,
-                            "nilai": _fmt_idr(val),
+                            "nilai": _fmt_idr_minor(val),
                             "periode_status": as_of,
                         })
 
@@ -821,8 +833,8 @@ def fetch_partner_data_preview(
                 all_rows.append({
                     "kategori": "Piutang Pelanggan",
                     "kode": str(cust.get("customer_id") or "-"),
-                    "keterangan": f"Jatuh tempo (overdue): {_fmt_idr(cust.get('overdue_minor', 0))}",
-                    "nilai": _fmt_idr(cust.get("outstanding_minor", 0)),
+                    "keterangan": f"Jatuh tempo (overdue): {_fmt_idr_minor(cust.get('overdue_minor', 0))}",
+                    "nilai": _fmt_idr_minor(cust.get("outstanding_minor", 0)),
                     "periode_status": str(dash_dict.get("as_of") or period),
                 })
 

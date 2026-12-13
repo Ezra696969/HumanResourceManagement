@@ -21,7 +21,7 @@ app, auth_dep = create_mock_app(
     expected_client_secret="demo",
 )
 
-AUTO_APPROVE_LIMIT_MINOR = 100_000_000
+AUTO_APPROVE_LIMIT_MINOR = 10_000_000_000
 PAYROLL_DISBURSEMENTS: dict[str, dict[str, Any]] = {}
 BUDGET_REQUESTS: list[dict[str, Any]] = []
 COST_CENTER_BUDGETS: dict[str, dict[str, int]] = {}
@@ -37,13 +37,13 @@ def reset_mock_state() -> None:
     AUTO_APPROVE_BUDGET["enabled"] = True
     COST_CENTER_BUDGETS.clear()
     COST_CENTER_BUDGETS.update({
-        "CC-100": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-200": {"allocated_minor": 250_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-300": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-400": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "CC-500": {"allocated_minor": 150_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "WH-01": {"allocated_minor": 300_000_000, "reserved_minor": 0, "spent_minor": 0},
-        "PRD-01": {"allocated_minor": 200_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-100": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-200": {"allocated_minor": 25_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-300": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-400": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "CC-500": {"allocated_minor": 15_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "WH-01": {"allocated_minor": 30_000_000_000, "reserved_minor": 0, "spent_minor": 0},
+        "PRD-01": {"allocated_minor": 20_000_000_000, "reserved_minor": 0, "spent_minor": 0},
     })
 
 
@@ -98,7 +98,7 @@ def _store_idempotency(idem_key: str, p_hash: str, status_code: int, body: dict[
 def _get_or_init_budget(cost_center: str) -> dict[str, int]:
     if cost_center not in COST_CENTER_BUDGETS:
         COST_CENTER_BUDGETS[cost_center] = {
-            "allocated_minor": 150_000_000,
+            "allocated_minor": 15_000_000_000,
             "reserved_minor": 0,
             "spent_minor": 0,
         }
