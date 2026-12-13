@@ -295,7 +295,7 @@ async function submitMR(ev) {
 async function checkRemainingBudget(costCenter, period) {
   try {
     const res = await apiFetch(`/api/v1/budgets/${encodeURIComponent(costCenter)}/remaining?period=${encodeURIComponent(period)}`);
-    showToast(`Sisa anggaran ${costCenter} (${period}): ${formatRupiah(res.remaining_minor)}`, "info");
+    showToast(`Sisa anggaran ${costCenter} (${period}): ${formatRupiah(res.remaining_minor / 100)}`, "info");
   } catch (err) {
     showToast("Gagal cek sisa anggaran: " + err.message, "error");
   }

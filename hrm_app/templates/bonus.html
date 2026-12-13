@@ -279,7 +279,7 @@ async function loadBonus() {
         <tr class="hover:bg-slate-50">
           <td class="p-3 font-medium text-slate-900">${esc(hrmCcs || "-")} → <span class="font-mono">${esc(c.finance_cost_center)}</span></td>
           <td class="p-3 text-right">${c.employee_count} org</td>
-          <td class="p-3 text-right font-semibold">${formatRupiah(c.needed_minor)}</td>
+          <td class="p-3 text-right font-semibold">${formatRupiah(c.needed_amount ?? c.needed_minor)}</td>
           <td class="p-3 font-mono">${esc(c.finance_ref || c.reservation_ref || "-")}</td>
           <td class="p-3 text-right"><span class="badge ${cls}" title="${esc(tip)}">${esc(label)}</span></td>
         </tr>

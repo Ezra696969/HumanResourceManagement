@@ -1210,6 +1210,12 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
         assert ver_body["approved"] is False
         assert ver_body["pending"] is True
         assert ver_body["bonus_run"]["status"] == "PENDING_FINANCE_APPROVAL"
+        # Kontrak Keuangan: nominal dikirim dalam minor (x100), sedangkan HRM menyimpan rupiah
+        from mocks.mock_keuangan import BUDGET_REQUESTS
+        sent = {b["request_code"]: b["amount_minor"] for b in BUDGET_REQUESTS if b["request_code"].startswith("BON-")}
+        for cc in ver_body["bonus_run"]["finance_check_detail"]["cost_centers"]:
+            assert sent[cc["reservation_ref"]] == cc["needed_amount"] * 100
+        assert sum(sent.values()) == ver_body["bonus_run"]["total_bonus"] * 100
         assert ver_body["bonus_run"]["finance_check_status"] == "PENDING_APPROVAL"
 
         # Selama belum disetujui, bonus belum ikut payroll

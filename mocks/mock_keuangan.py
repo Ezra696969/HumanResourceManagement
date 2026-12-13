@@ -10,7 +10,7 @@ from typing import Any, Optional
 import uvicorn
 from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from mocks.common_mock import call_hrm_endpoint, create_mock_app, get_root_prefix, render_rough_html
 
@@ -109,7 +109,23 @@ def _remaining_minor(b: dict[str, int]) -> int:
     return max(0, b["allocated_minor"] - b["reserved_minor"] - b["spent_minor"])
 
 
+# Field baris payroll yang dikenal API Keuangan asli; field lain ditolak (extra=forbid).
+PAYROLL_LINE_FIELDS = {
+    "cost_center", "amount_minor", "net_salary_minor", "employee_code", "full_name", "department_code",
+    "department_name", "base_salary_minor", "fixed_allowance_minor", "overtime_pay_minor",
+    "crm_commission_minor", "tax_pph21_minor", "bpjs_deduction_minor", "absent_deduction_minor",
+    "gross_salary_minor", "deductions_minor", "bank_name", "bank_account",
+}
+
+
+def _rp(minor: int) -> str:
+    """Nominal minor (1 rupiah = 100 minor) menjadi teks Rp."""
+    return f"Rp {int(minor) // 100:,}"
+
+
 class PayrollAccrualIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     payroll_run_id: Optional[str] = None
     run_id: Optional[str] = None
     batch_code: Optional[str] = None
@@ -127,6 +143,8 @@ class PayrollAccrualIn(BaseModel):
 
 
 class BudgetReservationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     manpower_request_id: Optional[str] = None
     request_code: Optional[str] = None
     cost_center: str = "CC-300"
@@ -139,8 +157,8 @@ class BudgetReservationIn(BaseModel):
     amount_minor: Optional[int] = None
     total_monthly_budget: Optional[int] = None
     currency: str = "IDR"
+    department_code: Optional[str] = None
     reason: str = ""
-    reservation_type: Optional[str] = None
 
 
 def _handle_payroll_accrual(payload: PayrollAccrualIn, request: Request):
@@ -152,6 +170,9 @@ def _handle_payroll_accrual(payload: PayrollAccrualIn, request: Request):
     tot_ded = payload.total_deductions_minor if payload.total_deductions_minor is not None else (payload.total_deductions or 0)
     tot_net = payload.total_net_minor if payload.total_net_minor is not None else (payload.total_net or 0)
     items = payload.lines or payload.rincian_karyawan
+    unknown = sorted({k for ln in payload.lines for k in ln} - PAYROLL_LINE_FIELDS)
+    if unknown:
+        return _error_response(request, 422, "VALIDATION_ERROR", f"Field baris tidak dikenal: {', '.join(unknown)}")
 
     p_hash = _payload_hash({
         "run_id": run_id,
@@ -270,6 +291,11 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
         else (payload.total_monthly_budget if payload.total_monthly_budget is not None else payload.headcount * sal_minor)
     )
 
+    if amt_minor != payload.headcount * sal_minor:
+        return _error_response(
+            request, 400, "PAYLOAD_INVALID", "amount_minor tidak sama dengan headcount * estimated_salary_minor"
+        )
+
     p_hash = _payload_hash({
         "manpower_request_id": mr_id,
         "cost_center": payload.cost_center,
@@ -291,7 +317,7 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
                 "code": "BUDGET_INSUFFICIENT",
                 "message": (
                     f"Sisa anggaran {payload.cost_center} periode {payload.period} "
-                    f"(Rp {remaining:,}) tidak mencukupi untuk reservasi Rp {amt_minor:,}."
+                    f"({_rp(remaining)}) tidak mencukupi untuk reservasi {_rp(amt_minor)}."
                 ),
                 "request_id": _req_id(request),
             },
@@ -301,7 +327,7 @@ def _handle_budget_reservation(payload: BudgetReservationIn, request: Request):
         return JSONResponse(status_code=422, content=err, headers={"X-Request-ID": _req_id(request)})
 
     ref = f"FIN-BGT-{len(BUDGET_REQUESTS) + 1:03d}"
-    is_bonus = payload.requester_system == "HRM_BONUS" or (payload.reservation_type or "").upper() == "BONUS"
+    is_bonus = payload.requester_system == "HRM_BONUS" or mr_id.upper().startswith("BON-")
     if not AUTO_APPROVE_BUDGET["enabled"]:
         res_status = "REJECTED"
         approved = False
@@ -574,7 +600,7 @@ def home(request: Request):
           <td>{html.escape(v['batch_code'])}</td>
           <td>{html.escape(v['finance_ref'])}</td>
           <td>{v['total_employees']} org</td>
-          <td>Rp {v['total_net']:,}</td>
+          <td>{_rp(v['total_net'])}</td>
           <td><b>{html.escape(v['status'])}</b> (PaymentStatus: <b>{html.escape(v['payment_status'])}</b>)</td>
           <td>
             {"<form method='post' action='" + root + "/ui/bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><button type='submit'>Setujui & Bayar (LUNAS)</button></form> <form method='post' action='" + root + "/ui/gagal-bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><button type='submit' style='background:#991b1b;'>Simulasi Gagal</button></form> <form method='post' action='" + root + "/ui/gagal-bayar-payroll' style='display:inline;'><input type='hidden' name='batch_code' value='" + html.escape(k) + "'><select name='employee_code'>" + _employee_options(v) + "</select><button type='submit' style='background:#b45309;'>Gagal 1 Karyawan</button></form>" if v['status'] != 'PAID' else "Sudah Dibayar (PAID)"}
@@ -588,7 +614,7 @@ def home(request: Request):
           <td>{html.escape(b['finance_ref'])}</td>
           <td>{html.escape(b['request_code'])} ({html.escape(b['cost_center'])})</td>
           <td>{html.escape(b['position_title'])} ({b['headcount']})</td>
-          <td>Rp {b['amount_minor']:,}</td>
+          <td>{_rp(b['amount_minor'])}</td>
           <td><b>{html.escape(b['status'])}</b>{' (Released)' if b['released'] else ''}</td>
           <td>{_decide_buttons(root, b)}</td>
         </tr>"""
@@ -598,9 +624,9 @@ def home(request: Request):
     rows_cc = "".join(
         f"""<tr>
           <td><b>{html.escape(cc)}</b></td>
-          <td>Rp {vals['allocated_minor']:,}</td>
-          <td>Rp {vals['reserved_minor']:,}</td>
-          <td>Rp {_remaining_minor(vals):,}</td>
+          <td>{_rp(vals['allocated_minor'])}</td>
+          <td>{_rp(vals['reserved_minor'])}</td>
+          <td>{_rp(_remaining_minor(vals))}</td>
         </tr>"""
         for cc, vals in COST_CENTER_BUDGETS.items()
     )

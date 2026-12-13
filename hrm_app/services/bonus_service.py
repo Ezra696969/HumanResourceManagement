@@ -524,31 +524,33 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
         mapped_cc = _map_cost_center(hrm_cc, fmap)
         grp = cc_groups.setdefault(
             mapped_cc,
-            {"finance_cost_center": mapped_cc, "hrm_cost_centers": set(), "employee_count": 0, "needed_minor": 0},
+            {"finance_cost_center": mapped_cc, "hrm_cost_centers": set(), "employee_count": 0, "needed": 0},
         )
         grp["hrm_cost_centers"].add(hrm_cc)
         grp["employee_count"] += 1
-        grp["needed_minor"] += int(it["total_bonus"])
+        grp["needed"] += int(it["total_bonus"])
 
     cc_results: list[dict[str, Any]] = []
     for mapped_cc, grp in sorted(cc_groups.items()):
-        needed = int(grp["needed_minor"])
+        needed = int(grp["needed"])
         count = int(grp["employee_count"])
         ref = _bonus_reservation_ref(period, mapped_cc)
+        needed_minor = needed * 100  # kontrak: 1 rupiah = 100 minor
+        # Hanya field yang ada di kontrak §2.11 (Keuangan menolak field tambahan). Kontrak mewajibkan
+        # amount_minor = headcount x estimated_salary_minor, jadi satu cost center diajukan sebagai satu
+        # paket (headcount 1). Keuangan mengenali bonus dari awalan BON- dan requester_system.
         payload = {
             "manpower_request_id": ref,
             "request_code": ref,
-            "reservation_type": "BONUS",
             "cost_center": mapped_cc,
             "period": period,
-            "headcount": count,
-            "estimated_salary_minor": needed // count if count else needed,
-            "amount_minor": needed,
+            "headcount": 1,
+            "estimated_salary_minor": needed_minor,
+            "amount_minor": needed_minor,
             "currency": "IDR",
             "requester_system": "HRM_BONUS",
             "position_title": f"Bonus karyawan periode {period}",
             "reason": f"Reservasi anggaran bonus KPI/target/kehadiran untuk {count} karyawan",
-            "requires_manual_approval": True,
         }
         ok, code, data, _ = _call_partner(
             "keuangan",
@@ -567,21 +569,23 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
             else:
                 cc_status = "APPROVED" if data_dict.get("approved") else "PENDING_APPROVAL"
             message = str(data_dict.get("message") or "")
-        elif code == 422:
-            cc_status = "INSUFFICIENT"
-            err = data_dict.get("error") if isinstance(data_dict.get("error"), dict) else {}
-            message = str(err.get("message") or data_dict.get("detail") or "Anggaran tidak mencukupi")
         else:
-            cc_status = "ERROR"
-            message = str((data_dict.get("error") if isinstance(data_dict.get("error"), str) else "") or f"HTTP {code}")
+            err = data_dict.get("error")
+            err_code = str(err.get("code") or "") if isinstance(err, dict) else ""
+            # 422 lain (mis. payload tidak valid) bukan berarti dana kurang.
+            cc_status = "INSUFFICIENT" if err_code == "BUDGET_INSUFFICIENT" else "ERROR"
+            message = str((err.get("message") if isinstance(err, dict) else err) or f"HTTP {code}")
         cc_results.append({
             "finance_cost_center": mapped_cc,
             "hrm_cost_centers": sorted(grp["hrm_cost_centers"]),
             "employee_count": count,
-            "needed_minor": needed,
-            "remaining_minor": int(data_dict.get("remaining_minor", 0) or 0),
+            "needed_amount": needed,  # rupiah
+            "remaining_amount": int(data_dict.get("remaining_minor", 0) or 0) // 100,  # rupiah
             "reservation_ref": ref,
-            "finance_ref": str(data_dict.get("finance_ref") or data_dict.get("reservation_id") or ""),
+            "finance_ref": str(
+                data_dict.get("finance_ref") or data_dict.get("reservation_id")
+                or (f"APR-{data_dict['approval_id']}" if data_dict.get("approval_id") else "")
+            ),
             "approval_id": data_dict.get("approval_id"),
             "status": cc_status,
             "status_code": code,
@@ -594,7 +598,7 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
     detail_obj = {
         "checked_at": now,
         "period": period,
-        "total_needed_minor": total_needed,
+        "total_needed": total_needed,
         "cost_centers": cc_results,
     }
 
@@ -614,7 +618,7 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
         return {"success": False, "status_code": 502, "error": err_note, "bonus_run": get_bonus_run(period)}
 
     new_status, fin_status, fin_note = _aggregate_bonus_approval(cc_results, total_needed)
-    total_remaining = sum(int(c["remaining_minor"]) for c in cc_results)
+    total_remaining = sum(int(c["remaining_amount"]) for c in cc_results)
     with db_session() as conn:
         conn.execute(
             """
