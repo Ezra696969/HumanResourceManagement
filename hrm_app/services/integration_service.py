@@ -59,7 +59,9 @@ def _build_auth_headers(partner: dict[str, Any], force_refresh: bool = False) ->
                 json={
                     "client_id": partner.get("client_id", ""),
                     "client_secret": partner.get("client_secret", ""),
+                    "grant_type": "client_credentials",
                 },
+
                 headers={"ngrok-skip-browser-warning": "true"},
                 timeout=8,
             )

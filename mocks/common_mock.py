@@ -22,6 +22,8 @@ def get_root_prefix(request: Request) -> str:
 class MockTokenReq(BaseModel):
     client_id: str
     client_secret: str
+    grant_type: str | None = None
+
 
 
 def create_mock_app(
@@ -48,7 +50,10 @@ def create_mock_app(
 
     @app.post("/oauth/token")
     def oauth_token(payload: MockTokenReq):
+        if payload.grant_type is not None and payload.grant_type != "client_credentials":
+            raise HTTPException(status_code=400, detail="grant_type harus 'client_credentials'")
         if payload.client_id != expected_client_id or payload.client_secret != expected_client_secret:
+
             raise HTTPException(status_code=401, detail="Kredensial mock salah")
         tok = secrets.token_urlsafe(24)
         tokens[tok] = time.time() + 1800
@@ -80,7 +85,7 @@ def call_hrm_endpoint(
     try:
         tok_resp = requests.post(
             f"{hrm_base}/oauth/token",
-            json={"client_id": client_id, "client_secret": client_secret},
+            json={"client_id": client_id, "client_secret": client_secret, "grant_type": "client_credentials"},
             headers={"ngrok-skip-browser-warning": "true", "X-Request-ID": str(uuid.uuid4())},
             timeout=6,
         )

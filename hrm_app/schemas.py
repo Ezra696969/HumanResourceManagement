@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 class TokenRequest(BaseModel):
     client_id: str = Field(..., examples=["kel7_crm"])
     client_secret: str = Field(..., examples=["<client-secret>"])
+    grant_type: Optional[str] = Field(default=None, examples=["client_credentials"])
+
 
 
 class EmployeeCreate(BaseModel):

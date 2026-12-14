@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import hrm_app.config as cfg
 import hrm_app.database as db_mod
-from hrm_app.auth import ACTIVE_TOKENS
+
 from hrm_app.main import create_app
 from hrm_app.seed_data import infer_labor_category, seed_database
 from hrm_app.services.integration_service import _OUTBOUND_TOKEN_CACHE
@@ -111,7 +111,6 @@ def hrm_client(tmp_path, monkeypatch):
     monkeypatch.setenv("HRM_INBOUND_KEUANGAN_SECRET", "secret-kel2-keuangan")
     monkeypatch.setenv("HRM_INBOUND_CRM_SECRET", "secret-kel7-crm")
     monkeypatch.setenv("HRM_INBOUND_SCM_SECRET", "secret-kel8-scm")
-    ACTIVE_TOKENS.clear()
     _OUTBOUND_TOKEN_CACHE.clear()
     reset_mock_state()
     seed_database(force_reset=True, preserve_partners=False, db_path=test_db)
@@ -198,11 +197,11 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     assert hrm_client.get("/api/v1/external/employees").status_code == 401
 
     # Secret salah -> 401
-    bad_tok = hrm_client.post("/oauth/token", json={"client_id": "kel7_crm", "client_secret": "salah"})
+    bad_tok = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "salah"})
     assert bad_tok.status_code == 401
 
     # Token valid -> 200
-    tok_resp = hrm_client.post("/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
+    tok_resp = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
     assert tok_resp.status_code == 200
     # Form-encoded client_credentials (CRM) juga diterima
     form_tok = hrm_client.post("/oauth/token", data={"grant_type": "client_credentials",
@@ -261,7 +260,7 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
 
 
 def test_manpower_request_idempotency(hrm_client: TestClient):
-    tok = hrm_client.post("/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm"})
+    tok = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel8_scm", "client_secret": "secret-kel8-scm"})
     assert tok.status_code == 200
     headers = {"Authorization": f"Bearer {tok.json()['access_token']}", "Idempotency-Key": "test-manpower-idem"}
     body = {
@@ -476,7 +475,7 @@ def test_end_to_end_live_integration_with_three_mocks(hrm_client: TestClient):
         assert sub.json()["status"] == "SENT_TO_FINANCE"
 
         # 5. Keuangan memproses bayar (callback ke HRM) via token Kel. 2
-        tok_fin = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
+        tok_fin = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
         cb = hrm_client.post(
             "/api/v1/external/payroll/PAY-2026-11/payment-callback",
             headers={"Authorization": f"Bearer {tok_fin}", "Idempotency-Key": "payment:payroll:PAY-2026-11:e2e"},
@@ -505,7 +504,6 @@ def test_cloud_unified_single_port_gateway(tmp_path, monkeypatch):
     monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
     port = _free_port()
     monkeypatch.setenv("PORT", str(port))
-    ACTIVE_TOKENS.clear()
     _OUTBOUND_TOKEN_CACHE.clear()
 
     cloud_app = create_cloud_app()
@@ -548,7 +546,7 @@ def test_contract_headers_error_envelope_and_k3_gate(hrm_client: TestClient):
     assert "openCertModal" not in emp_page.text
     assert "cert-modal" not in emp_page.text
 
-    tok = hrm_client.post("/oauth/token", json={"client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}).json()["access_token"]
+    tok = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}).json()["access_token"]
     headers = {"Authorization": f"Bearer {tok}"}
 
     ops_all = hrm_client.get("/api/v1/external/employees?role=SCM_OPS", headers=headers).json()["items"]
@@ -662,7 +660,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         # H6 Total mismatch langsung ke Mock Keuangan -> 422 PAYROLL_TOTAL_MISMATCH
         fin_tok = requests.post(
             f"http://127.0.0.1:{p_fin}/oauth/token",
-            json={"client_id": "hrm-kel12", "client_secret": "demo"},
+            json={"grant_type": "client_credentials", "client_id": "hrm-kel12", "client_secret": "demo"},
             timeout=5,
         ).json()["access_token"]
         mismatch = requests.post(
@@ -710,7 +708,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         assert rem_released["remaining_minor"] == 150_000_000
 
         # H4 & H7: Callback FAILED -> tetap SENT_TO_FINANCE, idempotent replay -> 200, conflict -> 409
-        cb_tok = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
+        cb_tok = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
         fail_payload = {"payment_status": "FAILED", "finance_ref": sub.json()["finance_batch_ref"], "note": "Gagal transfer bank"}
 
         cb_fail = hrm_client.post(
@@ -767,7 +765,7 @@ def test_contract_h1_to_h9_budget_payroll_idempotency_and_payslip_gate(hrm_clien
         assert cb_paid.json()["status"] == "PAID"
 
         tok_crm = hrm_client.post(
-            "/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}
+            "/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}
         ).json()["access_token"]
         cb_wrong = hrm_client.post(
             "/api/v1/external/payroll/PAY-2026-11/payment-callback",
@@ -909,15 +907,15 @@ def test_inbound_client_secret_is_hashed_and_plaintext_returned_once(hrm_client:
         ).fetchone()["client_secret"]
     assert stored.startswith("scrypt$") and "rahasia-uji-123" not in stored
 
-    token = hrm_client.post("/oauth/token", json={"client_id": "kel-test-hash", "client_secret": "rahasia-uji-123"})
+    token = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel-test-hash", "client_secret": "rahasia-uji-123"})
     assert token.status_code == 200
 
 
 def test_external_log_summary_only_shows_callers_own_traffic(hrm_client: TestClient):
     tok_crm = hrm_client.post("/oauth/token", json={
-        "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
+        "grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
     tok_scm = hrm_client.post("/oauth/token", json={
-        "client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}).json()["access_token"]
+        "grant_type": "client_credentials", "client_id": "kel8_scm", "client_secret": "secret-kel8-scm"}).json()["access_token"]
     hrm_client.get("/api/v1/external/employees", headers={"Authorization": f"Bearer {tok_crm}"})
     hrm_client.get("/api/v1/external/employees", headers={"Authorization": f"Bearer {tok_scm}"})
 
@@ -933,7 +931,6 @@ def test_login_required_for_pages_and_internal_api(tmp_path, monkeypatch):
     test_db = tmp_path / "auth_hrm.db"
     monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
     monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
-    ACTIVE_TOKENS.clear()
     seed_database(theme_key="software", force_reset=True, preserve_partners=False, db_path=test_db)
     with TestClient(create_app()) as client:
         page = client.get("/integration", follow_redirects=False)
@@ -973,7 +970,7 @@ def test_external_manpower_list_emits_finance_reference(hrm_client: TestClient):
     yang kebetulan memakai nama yang sama dengan pembacanya.
     """
     tok = hrm_client.post("/oauth/token", json={
-        "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
+        "grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
     headers = {"Authorization": f"Bearer {tok}", "Idempotency-Key": "manpower:test-field-name"}
     created = hrm_client.post("/api/v1/external/manpower-requests", headers=headers, json={
         "requester_system": "CRM", "department_code": "SLS", "cost_center": "CC-100",
@@ -1037,7 +1034,7 @@ def test_external_approval_callback_payroll_rejected_and_approved(hrm_client: Te
     gen = hrm_client.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
     assert gen.status_code == 200
 
-    tok_crm = hrm_client.post("/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
+    tok_crm = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"}).json()["access_token"]
     forbid = hrm_client.post(
         "/api/v1/external/approvals/1",
         headers={"Authorization": f"Bearer {tok_crm}", "Idempotency-Key": "approval:1:crm"},
@@ -1045,7 +1042,7 @@ def test_external_approval_callback_payroll_rejected_and_approved(hrm_client: Te
     )
     assert forbid.status_code == 403
 
-    tok_fin = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
+    tok_fin = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
     rej_payload = {
         "approval_id": 1,
         "kind": "PAYROLL_ACCRUAL",
@@ -1104,7 +1101,7 @@ def test_external_approval_callback_payroll_rejected_and_approved(hrm_client: Te
 def _approve_bonus_via_callback(client: TestClient, period: str) -> dict:
     """Mensimulasikan Finance Manager (Kel. 2) menyetujui tiap reservasi bonus lewat callback."""
     tok = client.post(
-        "/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"},
+        "/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"},
     ).json()["access_token"]
     run = client.get(f"/api/v1/bonus/{period}").json()
     for idx, cc in enumerate(run["finance_check_detail"]["cost_centers"], start=1):
@@ -1377,7 +1374,7 @@ def test_scm_daily_overtime_no_double_count_and_per_employee_payment(hrm_client:
         assert sorted(a["work_date"] for a in scm_rows) == ["2026-11-04", "2026-11-11", "2026-11-18"]
 
         assert hrm_client.post("/api/v1/payroll/2026-11/submit-finance").status_code == 200
-        tok = hrm_client.post("/oauth/token", json={"client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
+        tok = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel2_keuangan", "client_secret": "secret-kel2-keuangan"}).json()["access_token"]
         lines = [{"employee_code": i["employee_code"], "payment_status": "FAILED" if i["employee_code"] == "EMP-006" else "PAID"}
                  for i in run["items"]]
         cb = hrm_client.post(
