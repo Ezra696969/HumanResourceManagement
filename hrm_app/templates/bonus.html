@@ -55,7 +55,7 @@
     <div class="text-xl font-bold text-slate-900 mt-1" id="sum-bon-kpi">Rp 0</div>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-    <div class="text-xs font-bold text-slate-600">Bonus Target (deal &amp; lembur)</div>
+    <div class="text-xs font-bold text-slate-600">Bonus Target &amp; Komisi (CRM/SCM)</div>
     <div class="text-xl font-bold text-blue-700 mt-1" id="sum-bon-target">Rp 0</div>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
@@ -322,7 +322,7 @@ async function loadBonus() {
 // Tiga jalur sesuai aturan bonus_service: Sales dari deal CRM, Produksi & Gudang dari jam lembur SCM, Kantor tanpa target.
 const BONUS_GROUPS = [
   { key: "ops", label: "Produksi & Gudang (SCM)", extra: "Jam Lembur", target: "Bonus Target SCM" },
-  { key: "sales", label: "Sales (CRM)", extra: "Jumlah Deal", target: "Bonus Target CRM" },
+  { key: "sales", label: "Sales (CRM)", extra: "Jumlah Deal", target: "Komisi Closing CRM (1%)" },
   { key: "office", label: "Kantor (Indirect)", extra: null, target: null },
 ];
 const bonusState = { items: [], tab: "ops", minScore: 70, openFu: new Set() };
@@ -421,7 +421,7 @@ function renderBonusTable() {
       </td>
       ${extraCell(it)}
       <td class="text-right">${money(it.kpi_bonus, `${it.kpi_rate_pct}% × ${formatRupiah(it.base_salary)}`)}</td>
-      ${hasTarget ? `<td class="text-right">${money(it.target_bonus, group.key === "sales" ? `${it.crm_deals_count} deal CRM` : `${it.scm_overtime_hours} jam lembur`)}</td>` : ""}
+      ${hasTarget ? `<td class="text-right">${money(it.target_bonus, group.key === "sales" ? `Komisi 1% nilai closing CRM (${it.crm_deals_count} deal)` : `${it.scm_overtime_hours} jam lembur`)}</td>` : ""}
       <td class="text-right">${att}</td>
       <td class="text-right bon-total">${formatRupiah(it.total_bonus)}</td>
     </tr>${needsFu ? followupRow(it, cols) : ""}`;

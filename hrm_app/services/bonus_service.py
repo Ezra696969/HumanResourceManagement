@@ -38,15 +38,9 @@ def kpi_needs_followup(score: int) -> bool:
     return 0 < int(score or 0) < KPI_MIN_SCORE
 
 
-def sales_target_bonus(deals: int) -> int:
-    """Menghitung bonus target penjualan berdasarkan jumlah deal dari CRM (Opsi 2)."""
-    if deals >= 10:
-        return 2_500_000
-    if deals >= 5:
-        return 1_500_000
-    if deals >= 1:
-        return 750_000
-    return 0
+def sales_target_bonus(commission_amount: int) -> int:
+    """Menggunakan komisi closing 1% langsung dari CRM sebagai bonus target penjualan (Opsi 2)."""
+    return max(0, int(commission_amount or 0))
 
 
 def ops_target_bonus(ot_hours: float) -> int:
@@ -94,7 +88,7 @@ def _build_bonus_note(
     parts = ["KPI belum dinilai" if kpi_grade == "-" else f"KPI {kpi_grade} ({kpi_rate_pct:g}%)"]
     if target_bonus > 0:
         if labor_category == "COMMERCIAL_SALES" or integration_role == "CRM_SALES":
-            parts.append(f"Target Sales CRM ({crm_deals} deal)")
+            parts.append(f"Komisi Closing 1% CRM ({crm_deals} deal)")
         elif labor_category == "DIRECT_LABOR" or integration_role == "SCM_OPS":
             prefix = "Target Ops SCM" if ot_from_scm else "Produktivitas Lembur"
             parts.append(f"{prefix} ({ot_hours:g} jam)")
@@ -302,7 +296,7 @@ def generate_bonus_run(period: str, sync_external: bool = True) -> dict[str, Any
                 crm_info = crm_comm_map.get(emp["employee_code"], {"commission": 0, "deals_count": 0})
                 crm_deals = int(crm_info.get("deals_count", 0) or 0)
                 crm_comm_ref = int(crm_info.get("commission", 0) or 0)
-                target_bonus = sales_target_bonus(crm_deals)
+                target_bonus = sales_target_bonus(crm_comm_ref)
                 effective_scm_hours = 0.0
             elif labor_cat == "DIRECT_LABOR" or (labor_cat == "INDIRECT_LABOR" and role == "SCM_OPS"):
                 target_bonus = ops_target_bonus(effective_ot)

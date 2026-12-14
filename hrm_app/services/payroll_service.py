@@ -148,7 +148,17 @@ def generate_payroll(period: str, sync_external: bool = True) -> dict[str, Any]:
             crm_deals = int(crm_info["deals_count"])
 
             bonus_row = bonus_map.get(int(emp["id"]))
-            other_bonus = int(bonus_row["total_bonus"]) if bonus_row else 0
+            if (
+                bonus_row
+                and (labor_cat == "COMMERCIAL_SALES" or emp["integration_role"] == "CRM_SALES")
+                and int(bonus_row.get("target_bonus") or 0) > 0
+            ):
+                if crm_comm <= 0:
+                    crm_comm = int(bonus_row["target_bonus"])
+                    crm_deals = max(crm_deals, int(bonus_row.get("crm_deals_count") or 0))
+                other_bonus = max(0, int(bonus_row["total_bonus"]) - int(bonus_row["target_bonus"]))
+            else:
+                other_bonus = int(bonus_row["total_bonus"]) if bonus_row else 0
 
             absent_ded = alpha_days * round(full_base / 22)
             gross = base_sal + allowance + shift_allowance + ot_pay + crm_comm + other_bonus

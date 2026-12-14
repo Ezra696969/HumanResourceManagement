@@ -1324,7 +1324,8 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
         assert emp1["kpi_bonus"] == 0
         assert run["kpi_unscored_count"] == len(items)
         assert emp5["crm_deals_count"] > 0
-        assert emp5["target_bonus"] > 0
+        assert emp5["crm_commission_ref"] > 0
+        assert emp5["target_bonus"] == emp5["crm_commission_ref"]
         assert emp3["scm_overtime_hours"] > 0
         assert emp3["target_bonus"] > 0
         assert emp1["attendance_bonus"] == 500_000
@@ -1384,6 +1385,9 @@ def test_bonus_system_1_to_3_and_finance_verification(hrm_client: TestClient):
         assert pay_gen.status_code == 200
         pay_emp1 = next(i for i in pay_gen.json()["payroll_run"]["items"] if i["employee_code"] == "EMP-001")
         assert pay_emp1["other_bonus"] == upd_emp1["total_bonus"]
+        pay_emp5 = next(i for i in pay_gen.json()["payroll_run"]["items"] if i["employee_code"] == "EMP-005")
+        assert pay_emp5["crm_commission"] == emp5["crm_commission_ref"]
+        assert pay_emp5["other_bonus"] == emp5["kpi_bonus"] + emp5["attendance_bonus"]
         assert hrm_client.get("/api/v1/bonus/2026-11").json()["status"] == "APPLIED_TO_PAYROLL"
 
         sub = hrm_client.post("/api/v1/payroll/2026-11/submit-finance")
