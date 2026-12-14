@@ -105,14 +105,16 @@ def build_employee_report(employee_id: int, period: str) -> dict[str, Any] | Non
         payroll_run = conn.execute(
             "SELECT total_employees FROM payroll_runs WHERE period = ?", (period,)
         ).fetchone()
-        # Layar persetujuan cuti mencatat pemutusnya sebagai "HR Manager", bukan nama akun.
+        # Keputusan cuti dicatat atas nama akun HR Manager (data lama: "HR Manager"), bukan nama karyawan.
         is_hr_manager = emp["department_code"] == "HRD" and "manager" in emp["position_title"].lower()
         leaves_decided = conn.execute(
             """
             SELECT COUNT(*) FROM leave_requests
-            WHERE status IN ('APPROVED', 'REJECTED') AND start_date LIKE ? AND reviewed_by IN (?, ?)
+            WHERE status IN ('APPROVED', 'REJECTED') AND start_date LIKE ?
+              AND (reviewed_by = ? OR (? AND (reviewed_by = 'HR Manager' OR reviewed_by IN (
+                    SELECT display_name FROM users WHERE role = 'HR_MANAGER'))))
             """,
-            (f"{period}-%", emp["full_name"], "HR Manager" if is_hr_manager else emp["full_name"]),
+            (f"{period}-%", emp["full_name"], is_hr_manager),
         ).fetchone()[0]
 
     # Baris SCM_SYNC hanya membawa jam lembur; kehadiran dihitung dari catatan INTERNAL.
