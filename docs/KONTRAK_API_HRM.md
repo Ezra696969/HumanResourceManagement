@@ -36,7 +36,7 @@ Seluruh endpoint eksternal HRM (`/api/v1/external/...`) diamankan menggunakan **
    ngrok-skip-browser-warning: true
    ```
    - **Idempotensi:** Key sama + payload sama menghasilkan respons lama (200 replay); key sama + payload berbeda ditolak **`409 IDEMPOTENCY_CONFLICT`**. Callback gagal diulang menggunakan key asli peristiwa yang sama.
-   - **Format Uang & Waktu:** Nominal uang menggunakan integer **`amount_minor`** dengan **`currency: "IDR"`** (satuan minor: 1 rupiah = 100 minor, mis. Rp 1.000.000 → `100000000`). Timestamp menggunakan format **ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`)**.
+   - **Format Uang & Waktu:** Nominal uang menggunakan integer **`amount_minor`** dengan **`currency: "IDR"`** (integer rupiah: Rp1 = 1, mis. Rp 1.000.000 → `1000000`). Timestamp menggunakan format **ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`)**.
    - **Format Error Envelope Standar:**
      ```json
      {
@@ -104,7 +104,7 @@ Header: `Idempotency-Key: payroll-payment:{payment_id}` (key asli peristiwa; ret
 {
   "payment_status": "PAID",
   "finance_ref": "FIN-PAY-202611-01",
-  "amount_minor": 8021884100,
+  "amount_minor": 80218841,
   "currency": "IDR",
   "note": "Transfer gaji batch November selesai diproses (maker-checker)"
 }

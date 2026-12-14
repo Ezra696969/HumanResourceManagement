@@ -445,9 +445,9 @@ def external_payment_callback(
         note_text = payload.note or f"Callback Keuangan: PaymentStatus={effective_status}"
         if pay_res["failed"]:
             note_text += f" · {pay_res['failed']} karyawan gagal transfer"
-        if payload.amount_minor is not None and payload.amount_minor != int(run["total_net"]) * 100:
+        if payload.amount_minor is not None and payload.amount_minor != int(run["total_net"]):
             note_text += (
-                f" Perhatian: amount_minor mismatch (tercatat={int(run['total_net']) * 100}, "
+                f" Perhatian: amount_minor mismatch (tercatat={int(run['total_net'])}, "
                 f"payload={payload.amount_minor})."
             )
         conn.execute(

@@ -142,7 +142,7 @@ Hari dengan status Izin/Sakit/Cuti/Alpha otomatis 0 jam kerja dan 0 jam lembur.
 
 Keputusan diisi atas nama Hendra Gunawan (HR Manager). Kuota cuti tahunan EMP-007 berkurang 2 hari.
 
-### 4. Permintaan SDM / Manpower Request (3, periode 2026-12)
+### 4. Permintaan SDM / Manpower Request (3, periode 2026-11)
 
 | No | Pengaju | Dept | Posisi | Jumlah | Estimasi gaji | Alasan |
 | :--- | :--- | :--- | :--- | ---: | ---: | :--- |
