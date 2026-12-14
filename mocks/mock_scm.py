@@ -9,6 +9,7 @@ from fastapi import Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from mocks.common_mock import call_hrm_endpoint, create_mock_app, get_root_prefix, render_rough_html
+from mocks.state_store import persist_state
 
 app, auth_dep = create_mock_app(
     service_name="Sistem SCM (Mock Kel. 8)",
@@ -26,6 +27,7 @@ SCM_OVERTIME: list[dict[str, Any]] = [
      "rincian": [{"tanggal": "2026-11-13", "jam": 2.0}, {"tanggal": "2026-11-27", "jam": 2.0}]},
 ]
 LAST_SCM_MSG: dict[str, Any] = {"staff": [], "status_msg": "Belum ada panggilan ke HRM"}
+persist_state(app, "scm", {"lembur": SCM_OVERTIME, "tarikan_hrm": LAST_SCM_MSG})
 
 
 @app.get("/v1/operasional/lembur")

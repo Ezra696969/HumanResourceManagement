@@ -1,4 +1,5 @@
 """Pengujian unit, API, UI routes, dan integrasi End-to-End HRM <-> Keuangan/CRM/SCM."""
+import os
 import re
 import socket
 import threading
@@ -8,6 +9,8 @@ from datetime import datetime
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+
+os.environ["MOCK_STATE_DIR"] = ""  # tes tidak boleh menyentuh data simulator yang dipakai demo
 
 import hrm_app.config as cfg
 import hrm_app.database as db_mod
@@ -159,6 +162,84 @@ def test_all_web_pages_render_200(hrm_client: TestClient):
             assert "Generate Bonus" not in resp.text
         if route == "/payroll":
             assert "Generate Payroll" not in resp.text
+
+
+def test_employee_monthly_report_follows_role(hrm_client: TestClient):
+    emps = {e["employee_code"]: e for e in hrm_client.get("/api/v1/employees").json()}
+
+    def page(code: str, period: str = "2026-11") -> str:
+        resp = hrm_client.get(f"/employees/{emps[code]['id']}/report", params={"period": period})
+        assert resp.status_code == 200, resp.text
+        return resp.text
+
+    with db_mod.db_session() as conn:
+        conn.execute("DELETE FROM attendance_logs")
+        for day, status, ot, source, note in (
+            ("2026-11-02", "HADIR", 3, "INTERNAL", ""),
+            ("2026-11-03", "TERLAMBAT", 0, "INTERNAL", "Macet <b>tol</b>"),
+            ("2026-11-04", "ALPHA", 0, "INTERNAL", ""),
+            ("2026-11-02", "HADIR", 2, "SCM_SYNC", "Lembur stamping"),
+        ):
+            conn.execute(
+                "INSERT INTO attendance_logs (employee_id, work_date, status, overtime_hours, source, note)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (emps["EMP-003"]["id"], day, status, ot, source, note),
+            )
+
+    operator = page("EMP-003")
+    assert "Masuk 2 dari 21 hari kerja." in operator
+    assert "Output produksi dibanding target" in operator
+    # Lembur SCM menggantikan lembur manual, sama seperti payroll: 2 jam, bukan 5 atau 3.
+    assert '<td class="result">2 jam</td>' in operator
+    assert "Macet &lt;b&gt;tol&lt;/b&gt;" in operator
+    assert "Jumlah deal" not in operator
+
+    assert "Jumlah deal" in page("EMP-005")
+    assert "Selisih stok opname" in page("EMP-004")
+    assert "Jumlah inspeksi" in page("EMP-007")
+    assert "Pengajuan cuti yang diputuskan" in page("EMP-001")
+    assert "Payroll yang disiapkan" in page("EMP-008")
+    assert "Belum ada catatan absensi pada Januari 2026." in page("EMP-003", "2026-01")
+
+    emp_id = emps["EMP-003"]["id"]
+    assert hrm_client.get("/employees/99999/report").status_code == 404
+    assert hrm_client.get(f"/employees/{emp_id}/report?period=2026-13").status_code == 400
+    hrm_client.get("/logout")
+    resp = hrm_client.get(f"/employees/{emp_id}/report", follow_redirects=False)
+    assert resp.status_code == 303 and "/login" in resp.headers["location"]
+
+
+def test_simulator_state_survives_restart(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from mocks.state_store import persist_state
+
+    monkeypatch.setenv("MOCK_STATE_DIR", str(tmp_path))
+
+    def start() -> tuple[TestClient, dict]:
+        app, state = FastAPI(), {"items": ["awal"], "mode": {"enabled": True}}
+        persist_state(app, "uji", state)
+
+        @app.post("/ubah")
+        def ubah():
+            state["items"].append("baru")
+            state["mode"]["enabled"] = False
+
+        @app.get("/")
+        def lihat():
+            return state
+
+        return TestClient(app), state
+
+    client, _ = start()
+    client.get("/")
+    assert list(tmp_path.iterdir()) == []  # membuka halaman saja tidak menulis apa pun
+    client.post("/ubah")
+    _, restarted = start()
+    assert restarted == {"items": ["awal", "baru"], "mode": {"enabled": False}}
+
+    (tmp_path / "simulator_uji.json").write_text("{rusak", encoding="utf-8")
+    _, fallback = start()
+    assert fallback == {"items": ["awal"], "mode": {"enabled": True}}
 
 
 def test_ngrok_partner_url_update_and_reseed_preserves_custom_url(hrm_client: TestClient, monkeypatch):

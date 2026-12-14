@@ -6,5 +6,6 @@ venv/
 .pytest_cache/
 data/*.db
 data/*.db-journal
+data/simulator_*
 .env
 *.log

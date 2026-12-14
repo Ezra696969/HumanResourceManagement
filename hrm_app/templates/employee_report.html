@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  {# Judul halaman menjadi nama file saat disimpan sebagai PDF. #}
+  <title>Laporan Kinerja - {{ r.employee.full_name }} - {{ r.period }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    @page { size: A4; margin: 14mm 15mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef2f6; color: #1e293b; font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; }
+    .bar { position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; padding: 0.75rem 1.25rem; background: #fff; border-bottom: 1px solid #e2e8f0; }
+    .bar a { color: #0b76bd; text-decoration: none; font-weight: 600; }
+    .bar-right { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+    .bar input { font: inherit; padding: 0.35rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .bar button { font: inherit; font-weight: 600; color: #fff; background: #0b76bd; border: 0; border-radius: 6px; padding: 0.5rem 1rem; cursor: pointer; }
+    .sheet { max-width: 210mm; margin: 1.5rem auto; padding: 14mm 15mm; background: #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12); }
+    header { display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 0.9rem; border-bottom: 2px solid #1e293b; }
+    h1 { margin: 0; font-size: 1.35rem; line-height: 1.3; }
+    h2 { margin: 1.4rem 0 0.5rem; font-size: 1rem; }
+    .muted { color: #64748b; }
+    .period { text-align: right; font-weight: 700; white-space: nowrap; }
+    dl { display: grid; grid-template-columns: 7.5rem 1fr 7.5rem 1fr; gap: 0.3rem 0.75rem; margin: 1rem 0 0; }
+    dt { color: #64748b; }
+    dd { margin: 0; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.45rem 0.6rem; border: 1px solid #d5dde6; vertical-align: top; }
+    th { background: #f3f6f9; font-weight: 600; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    .att th, .att td { text-align: center; }
+    .att td { font-size: 1.15rem; font-weight: 700; }
+    .result { font-weight: 600; }
+    .blank { height: 2.1rem; }
+    .src { width: 7rem; color: #64748b; }
+    .day { width: 7.5rem; white-space: nowrap; }
+    .kind { width: 8.5rem; }
+    .write { height: 5.5rem; border: 1px solid #d5dde6; }
+    .closing { break-inside: avoid; }
+    .sign { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; margin-top: 1rem; text-align: center; }
+    .sign div { padding-top: 3.5rem; border-bottom: 1px solid #1e293b; }
+    .sign p { margin: 0.3rem 0 0; }
+    footer { margin-top: 1.4rem; font-size: 0.8rem; color: #64748b; }
+    @media (max-width: 640px) {
+      .sheet { margin: 0; padding: 1.25rem; }
+      dl { grid-template-columns: 7rem 1fr; }
+      .att { display: block; overflow-x: auto; }
+    }
+    @media print {
+      body { background: #fff; font-size: 10pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .bar { display: none; }
+      .sheet { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+      dl { grid-template-columns: 7.5rem 1fr 7.5rem 1fr; }
+      .att { display: table; }
+      h2 { margin: 0.9rem 0 0.35rem; break-after: avoid; }
+      p { margin: 0.4rem 0; }
+      th, td { padding: 0.28rem 0.5rem; }
+      .blank { height: 1.7rem; }
+      .write { height: 4rem; }
+      footer { margin-top: 0.8rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <a href="/employees">Kembali ke Karyawan</a>
+    <div class="bar-right">
+      <label>Bulan <input id="rep-period" type="month" value="{{ r.period }}" onchange="if (this.value) location.search = '?period=' + this.value" /></label>
+      <button type="button" onclick="window.print()">Cetak / Simpan PDF</button>
+    </div>
+  </div>
+
+  <main class="sheet">
+    <header>
+      <div>
+        <h1>Laporan Kinerja Bulanan</h1>
+        <div class="muted">{{ company.company_name }}</div>
+      </div>
+      <div class="period">{{ r.period_label }}</div>
+    </header>
+
+    <dl>
+      <dt>Nama</dt><dd>{{ r.employee.full_name }}</dd>
+      <dt>Kode</dt><dd>{{ r.employee.employee_code }}</dd>
+      <dt>Jabatan</dt><dd>{{ r.employee.position_title }}</dd>
+      <dt>Departemen</dt><dd>{{ r.employee.department_name }}</dd>
+    </dl>
+
+    <h2>Kehadiran</h2>
+    {% if r.has_data %}
+    <table class="att">
+      <thead><tr><th>Hari kerja</th><th>Tepat waktu</th><th>Terlambat</th><th>Sakit</th><th>Izin</th><th>Cuti</th><th>Alpha</th></tr></thead>
+      <tbody><tr>
+        <td>{{ r.workdays }}</td><td>{{ r.counts.HADIR }}</td><td>{{ r.counts.TERLAMBAT }}</td>
+        <td>{{ r.counts.SAKIT }}</td><td>{{ r.counts.IZIN }}</td><td>{{ r.counts.CUTI }}</td><td>{{ r.counts.ALPHA }}</td>
+      </tr></tbody>
+    </table>
+    <p>Masuk {{ r.present_days }} dari {{ r.workdays }} hari kerja.{% if r.unrecorded_days %} Ada {{ r.unrecorded_days }} hari kerja yang absensinya belum dicatat.{% endif %}</p>
+    {% else %}
+    <p>Belum ada catatan absensi pada {{ r.period_label }}.</p>
+    {% endif %}
+
+    <h2>Hasil kerja</h2>
+    <table>
+      <thead><tr><th>Indikator</th><th>Hasil</th><th class="src">Sumber</th></tr></thead>
+      <tbody>
+        {% for item in r.results %}
+        <tr>
+          <td>{{ item.label }}</td>
+          {% if item.value is none %}<td class="blank"></td>{% else %}<td class="result">{{ item.value }}</td>{% endif %}
+          <td class="src">{{ item.source }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% if r.daily %}
+    <h2>Catatan harian</h2>
+    <table>
+      <thead><tr><th class="day">Tanggal</th><th class="kind">Kejadian</th><th>Keterangan</th></tr></thead>
+      <tbody>
+        {% for item in r.daily %}
+        <tr><td class="day">{{ item.date }}</td><td class="kind">{{ item.kind }}</td><td>{{ item.note }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if r.followup %}
+    <h2>Langkah disipliner</h2>
+    <p>{{ r.followup }}</p>
+    {% endif %}
+
+    <section class="closing">
+      <h2>Catatan atasan</h2>
+      <div class="write"></div>
+      <div class="sign">
+        <div></div><div></div>
+        <p>{{ r.employee.full_name }}</p><p>Atasan langsung</p>
+      </div>
+      <footer>Dicetak dari HRM {{ company.company_name }} pada {{ r.printed_at }}.</footer>
+    </section>
+  </main>
+</body>
+</html>

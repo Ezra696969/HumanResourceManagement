@@ -474,6 +474,11 @@ html.dark .bon-lost { background: rgba(225, 29, 72, 0.16); color: #fda4af; }
 html.dark .bon-leave { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
 .bon-alert { margin: 0 0 0.75rem; padding: 0.6rem 0.8rem; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; border-radius: 8px; font-size: 0.86rem; display: grid; gap: 0.25rem; }
 html.dark .bon-alert { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
+.bon-discipline { font-size: 0.78rem; font-weight: 700; color: #be123c; white-space: nowrap; background: none; border: 0; padding: 0.2rem 0; cursor: pointer; }
+.bon-discipline::after { content: "▾"; display: inline-block; margin-left: 0.25rem; }
+.bon-discipline[aria-expanded="true"]::after { transform: rotate(180deg); }
+.bon-discipline:hover { text-decoration: underline; }
+html.dark .bon-discipline { color: #fda4af; }
 .bon-fu-row td { background: #fff7ed; border-top: 0 !important; }
 .bon-fu-row.is-saved td { background: #f8fafc; }
 html.dark .bon-fu-row td { background: rgba(245, 158, 11, 0.08); }
@@ -891,6 +896,11 @@ html.dark textarea { background-color: #13181e; color: #f1f5f9; border-color: #3
   .pg-content { margin: 0 !important; }
 }
 
+
+/* Nama karyawan yang membuka laporan kinerja bulanan */
+.emp-report-link { display: block; width: fit-content; font-weight: 600; color: #0b76bd; }
+.emp-report-link:hover { text-decoration: underline; }
+html.dark .emp-report-link { color: #7dd3fc; }
 
 /* ---------- Kalender absensi bulanan (halaman Absensi) ---------- */
 .att-cal-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.1rem 1.2rem; display: grid; gap: 0.9rem; }
