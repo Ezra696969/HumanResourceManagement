@@ -53,6 +53,8 @@ Akun awal dibuat saat *seed* dari *environment*:
 | `HRM_STAFF_USERNAME` / `HRM_STAFF_PASSWORD` | `hrstaff` / `hrstaff123` | Akun **HR Admin** (operasional karyawan, absensi, ajuan cuti & rekrutmen) |
 | `HRM_EMPLOYEE_USERNAME` / `HRM_EMPLOYEE_PASSWORD` | `karyawan` / `karyawan123` | Akun **Karyawan / ESS** (portal pribadi: ajuan cuti & slip gaji sendiri) |
 
+Di komputer yang menjalankan HRM (`localhost`), halaman login menampilkan tombol **Masuk sekali klik** per peran tanpa mengetik sandi. Lewat ngrok atau cloud tombol itu tidak muncul dan permintaannya ditolak (`403`), jadi tetap wajib sandi.
+
 Ganti kredensial pada `.env` sebelum dijalankan di luar lokal. Semua password di-hash dengan `scrypt` di tabel `users`, dan setiap role dibatasi secara ketat lewat RBAC (`403 FORBIDDEN`). Sesi disimpan dengan cookie `HttpOnly` + `SameSite=Lax` dan berlaku 8 jam.
 
 ---

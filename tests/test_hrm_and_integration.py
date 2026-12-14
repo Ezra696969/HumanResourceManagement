@@ -1053,6 +1053,34 @@ def test_login_required_for_pages_and_internal_api(tmp_path, monkeypatch):
         assert client.get("/api/v1/integration/partners").status_code == 401
 
 
+def test_quick_login_only_works_on_server_computer(hrm_client: TestClient):
+    def visitor(base_url="http://localhost:5000", client=("127.0.0.1", 50000)) -> TestClient:
+        return TestClient(hrm_client.app, base_url=base_url, client=client, follow_redirects=False)
+
+    for role, target in (("HR_MANAGER", "/"), ("HR_ADMIN", "/"), ("EMPLOYEE", "/ess")):
+        local = visitor()
+        assert "Masuk sekali klik" in local.get("/login").text
+        resp = local.post("/login/cepat", data={"role": role}, headers={"Origin": "http://localhost:5000"})
+        assert (resp.status_code, resp.headers["location"]) == (303, target)
+        assert local.get("/api/v1/auth/me").json()["role"] == role
+    assert visitor().post("/login/cepat", data={"role": "SUPER"}).status_code == 400
+
+    ngrok = "https://contoh.ngrok-free.dev"
+    outside = (
+        (visitor(), {"X-Forwarded-For": "203.0.113.9"}),
+        (visitor(), {"X-Forwarded-For": "127.0.0.1"}),
+        (visitor(base_url=ngrok), {}),
+        (visitor(client=("192.168.1.20", 50000)), {}),
+        (visitor(), {"Origin": "https://situs-lain.example"}),
+    )
+    for client, headers in outside:
+        resp = client.post("/login/cepat", data={"role": "HR_MANAGER"}, headers=headers)
+        assert resp.status_code == 403, headers
+        assert "set-cookie" not in resp.headers
+        assert client.get("/api/v1/auth/me").status_code == 401
+    assert "Masuk sekali klik" not in visitor(base_url=ngrok).get("/login").text
+
+
 def test_login_next_only_allows_internal_paths(tmp_path, monkeypatch):
     test_db = tmp_path / "auth_next.db"
     monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)

@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 
 from hrm_app.auth import (ROLE_LABELS, SESSION_COOKIE, SESSION_TTL_SECONDS,
                           authenticate_user, close_session, create_session,
-                          session_for)
+                          demo_user_for_role, is_local_request, session_for)
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
 from hrm_app.services.report_service import build_employee_report
@@ -70,20 +70,18 @@ def page_login(request: Request, next: str = "/"):
         if user.get("role") == "EMPLOYEE" and target == "/":
             target = "/ess"
         return RedirectResponse(url=target, status_code=303)
+    return _login_page(request, next)
+
+
+def _login_page(request: Request, next: str, error: str | None = None, status_code: int = 200) -> HTMLResponse:
     return templates.TemplateResponse(
-        request, "login.html", {"request": request, "error": None, "next": _safe_next(next)}
+        request, "login.html",
+        {"request": request, "error": error, "next": _safe_next(next), "quick_login": is_local_request(request)},
+        status_code=status_code,
     )
 
 
-@web_router.post("/login", response_class=HTMLResponse)
-def submit_login(request: Request, username: str = Form(""), password: str = Form(""), next: str = Form("/")):
-    user = authenticate_user(username.strip(), password)
-    if not user:
-        return templates.TemplateResponse(
-            request, "login.html",
-            {"request": request, "error": "Username atau password salah.", "next": _safe_next(next)},
-            status_code=401,
-        )
+def _start_session(user: dict, next: str) -> RedirectResponse:
     target = _safe_next(next)
     if user.get("role") == "EMPLOYEE" and target == "/":
         target = "/ess"
@@ -91,6 +89,26 @@ def submit_login(request: Request, username: str = Form(""), password: str = For
     response.set_cookie(SESSION_COOKIE, create_session(user), httponly=True,
                         samesite="lax", max_age=SESSION_TTL_SECONDS)
     return response
+
+
+@web_router.post("/login", response_class=HTMLResponse)
+def submit_login(request: Request, username: str = Form(""), password: str = Form(""), next: str = Form("/")):
+    user = authenticate_user(username.strip(), password)
+    if not user:
+        return _login_page(request, next, "Username atau password salah.", 401)
+    return _start_session(user, next)
+
+
+@web_router.post("/login/cepat", response_class=HTMLResponse)
+def submit_quick_login(request: Request, role: str = Form("")):
+    """Masuk sekali klik untuk demo. Hanya di komputer server; lewat ngrok tetap wajib sandi."""
+    if not is_local_request(request):
+        return _login_page(request, "/", "Masuk cepat hanya bisa di komputer yang menjalankan HRM.", 403)
+    user = demo_user_for_role(role)
+    if not user:
+        return _login_page(request, "/", "Akun untuk peran itu belum ada.", 400)
+    close_session(request)
+    return _start_session(user, "/")
 
 
 @web_router.post("/logout")
