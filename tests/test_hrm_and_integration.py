@@ -212,9 +212,12 @@ def test_employee_monthly_report_follows_role(hrm_client: TestClient):
     emp_id = emps["EMP-003"]["id"]
     assert hrm_client.get("/employees/99999/report").status_code == 404
     assert hrm_client.get(f"/employees/{emp_id}/report?period=2026-13").status_code == 400
-    # HR Admin boleh membuka laporan; akun karyawan lama sudah dihapus dan tidak bisa login.
+    # HR Admin boleh membuka laporan; Karyawan mendapat 403 karena halaman ini khusus HR.
     hrm_client.get("/logout")
-    assert hrm_client.post("/login", data={"username": "karyawan", "password": "karyawan123"}).status_code == 401
+    emp_login = hrm_client.post("/login", data={"username": "karyawan", "password": "karyawan123"}, follow_redirects=False)
+    assert emp_login.status_code == 303 and emp_login.headers["location"] == "/portal"
+    assert hrm_client.get(f"/employees/{emp_id}/report").status_code == 403
+    hrm_client.get("/logout")
     hrm_client.post("/login", data={"username": "hrstaff", "password": "hrstaff123"})
     resp = hrm_client.get(f"/employees/{emp_id}/report")
     assert resp.status_code == 200
@@ -1081,14 +1084,17 @@ def test_quick_login_only_works_on_server_computer(hrm_client: TestClient):
     def visitor(base_url="http://localhost:5000", client=("127.0.0.1", 50000)) -> TestClient:
         return TestClient(hrm_client.app, base_url=base_url, client=client, follow_redirects=False)
 
-    for role, target in (("HR_MANAGER", "/"), ("HR_ADMIN", "/")):
+    for role, target in (("HR_MANAGER", "/"), ("HR_ADMIN", "/"), ("EMPLOYEE", "/portal")):
         local = visitor()
         assert "Masuk sekali klik" in local.get("/login").text
         resp = local.post("/login/cepat", data={"role": role}, headers={"Origin": "http://localhost:5000"})
         assert (resp.status_code, resp.headers["location"]) == (303, target)
         assert local.get("/api/v1/auth/me").json()["role"] == role
+    emp_pick = visitor()
+    r_pick = emp_pick.post("/login/cepat", data={"role": "EMPLOYEE", "employee_code": "EMP-005"}, headers={"Origin": "http://localhost:5000"})
+    assert (r_pick.status_code, r_pick.headers["location"]) == (303, "/portal")
+    assert emp_pick.get("/api/v1/auth/me").json()["employee_code"] == "EMP-005"
     assert visitor().post("/login/cepat", data={"role": "SUPER"}).status_code == 400
-    assert visitor().post("/login/cepat", data={"role": "EMPLOYEE"}).status_code == 400
 
     ngrok = "https://contoh.ngrok-free.dev"
     outside = (
@@ -1629,8 +1635,8 @@ def test_pph21_ter_pp58_and_full_bpjs_calculation(hrm_client: TestClient):
         s_fin.should_exit = True
 
 
-def test_rbac_two_roles_segregation_of_duties(tmp_path, monkeypatch):
-    """Memastikan RBAC 2 peran (HR_MANAGER & HR_ADMIN) menegakkan pemisahan wewenang dan role EMPLOYEE dihapus."""
+def test_rbac_three_roles_and_employee_portal(tmp_path, monkeypatch):
+    """Memastikan RBAC 3 peran (HR_MANAGER, HR_ADMIN, EMPLOYEE) dan fitur Portal Karyawan tanpa panggilan eksternal."""
     test_db = tmp_path / "rbac.db"
     monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
     monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
@@ -1641,44 +1647,108 @@ def test_rbac_two_roles_segregation_of_duties(tmp_path, monkeypatch):
     with (
         TestClient(app) as mgr,
         TestClient(app) as staff,
-        TestClient(app) as anon,
+        TestClient(app) as emp_user,
+        TestClient(app) as emp_sales,
     ):
         assert mgr.post("/login", data={"username": "admin", "password": "hrm12345"}).status_code == 200
         assert staff.post("/login", data={"username": "hrstaff", "password": "hrstaff123"}).status_code == 200
-        assert anon.post("/login", data={"username": "karyawan", "password": "karyawan123"}).status_code == 401
+        emp_login = emp_user.post("/login", data={"username": "karyawan", "password": "karyawan123"}, follow_redirects=False)
+        assert emp_login.status_code == 303 and emp_login.headers["location"] == "/portal"
+        sales_login = emp_sales.post("/login", data={"username": "emp-005", "password": "karyawan123"}, follow_redirects=False)
+        assert sales_login.status_code == 303 and sales_login.headers["location"] == "/portal"
 
-        # 1. HR_ADMIN boleh operasional harian, tetapi DIBLOKIR (403) untuk approval cuti, bonus, payroll & integration
+        # 1. Pemisahan wewenang RBAC: HR_ADMIN & EMPLOYEE diblokir sesuai batas perannya
         assert staff.get("/api/v1/employees").status_code == 200
         assert staff.get("/").status_code == 200
         assert staff.get("/payroll").status_code == 403
         assert staff.get("/bonus").status_code == 403
         assert staff.get("/integration").status_code == 403
-        assert staff.post("/api/v1/bonus/generate", json={"period": "2026-11", "sync_external": False}).status_code == 403
-        assert staff.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False}).status_code == 403
-        assert staff.get("/api/v1/integration/partners").status_code == 403
+        assert staff.get("/portal").status_code == 403
+        assert mgr.get("/portal").status_code == 403
+        assert mgr.get("/api/v1/portal/dashboard").status_code == 403
 
-        # Portal ESS dan endpoint ESS sudah dihapus (404 untuk user yang login)
-        assert mgr.get("/ess").status_code == 404
-        assert mgr.get("/api/v1/ess/profile").status_code == 404
+        for hr_path in ("/employees", "/attendance", "/recruitment", "/bonus", "/payroll", "/integration"):
+            assert emp_user.get(hr_path).status_code == 403
+        for hr_api in ("/api/v1/employees", "/api/v1/payroll/2026-11", "/api/v1/bonus/2026-11", "/api/v1/integration/partners"):
+            assert emp_user.get(hr_api).status_code == 403
+        assert emp_user.get("/", follow_redirects=False).headers["location"] == "/portal"
 
-        # HR_ADMIN mengajukan cuti lewat API internal, tidak boleh approve sendiri, hanya HR_MANAGER yang boleh
-        emps = {e["employee_code"]: e for e in staff.get("/api/v1/employees").json()}
-        lv = staff.post("/api/v1/leaves", json={
-            "employee_id": emps["EMP-001"]["id"],
+        # 2. Portal Karyawan (/portal & /api/v1/portal/dashboard) — 100% lokal tanpa panggilan keluar
+        assert emp_user.get("/portal").status_code == 200
+        dash = emp_user.get("/api/v1/portal/dashboard?period=2026-11")
+        assert dash.status_code == 200
+        d = dash.json()
+        assert d["profile"]["employee_code"] == "EMP-003"
+        assert d["bonus"]["track"] == "ops"
+        assert len(d["bonus"]["kpi_tiers"]) == 4
+        assert d["payroll"]["fixed_structure"]["base_salary"] == d["profile"]["base_salary"]
+        assert emp_sales.get("/api/v1/portal/dashboard?period=2026-11").json()["profile"]["employee_code"] == "EMP-005"
+
+        # 3. Pengajuan cuti mandiri oleh karyawan -> approval oleh HR Manager -> kuota & absensi terupdate
+        quota_before = d["leaves"]["quota_remaining"]
+        lv = emp_user.post("/api/v1/portal/leaves", json={
             "leave_type": "TAHUNAN", "start_date": "2026-11-23", "end_date": "2026-11-24", "reason": "Urusan keluarga",
         })
         assert lv.status_code == 201
         lv_id = lv.json()["id"]
+        assert emp_user.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 403
         assert staff.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 403
-
-        # 2. HR_MANAGER menyetujui cuti, menghitung payroll, & Keuangan menandai PAID -> slip gaji hanya untuk HR_MANAGER
         assert mgr.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 200
+
+        d_after_lv = emp_user.get("/api/v1/portal/dashboard?period=2026-11").json()
+        assert d_after_lv["leaves"]["quota_remaining"] == quota_before - 2
+        assert d_after_lv["attendance"]["summary"]["counts"]["CUTI"] >= 2
+
+        # 4. Bonus, Surat Peringatan (SP1 & tindak lanjut KPI), dan Slip Gaji
+        bgen = mgr.post("/api/v1/bonus/generate", json={"period": "2026-11", "sync_external": False})
+        assert bgen.status_code == 200
+        emp3_b = next(i for i in bgen.json()["bonus_run"]["items"] if i["employee_code"] == "EMP-003")
+        assert mgr.patch(
+            f"/api/v1/bonus/2026-11/items/{emp3_b['id']}/kpi",
+            json={"kpi_score": 65, "followup_note": "Coaching SOP mesin CNC"},
+        ).status_code == 200
+
+        emps = {e["employee_code"]: e for e in mgr.get("/api/v1/employees").json()}
+        sp = mgr.post("/api/v1/warnings", json={
+            "employee_id": emps["EMP-003"]["id"],
+            "sp_level": "SP1",
+            "issued_date": "2026-11-26",
+            "valid_until": "2027-05-26",
+            "reason": "Evaluasi kedisiplinan shift",
+            "description": "Peringatan pertama terkait keterlambatan berulang.",
+        })
+        assert sp.status_code == 201
+        sp_id = sp.json()["id"]
+
         pg = mgr.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
         assert pg.status_code == 200
-        items = {i["employee_code"]: i for i in pg.json()["payroll_run"]["items"]}
+        p_items = {i["employee_code"]: i for i in pg.json()["payroll_run"]["items"]}
+
+        # Sebelum dibayar: slip gaji terkunci 422; milik karyawan lain ditolak 403
+        locked = emp_user.get(f"/api/v1/portal/payslip/{p_items['EMP-003']['id']}")
+        assert locked.status_code == 422
+        assert locked.json()["error"]["code"] == "PAYSLIP_NOT_PAID"
+        assert emp_user.get(f"/api/v1/portal/payslip/{p_items['EMP-001']['id']}").status_code == 403
+
         with db_mod.db_session(test_db) as conn:
             conn.execute("UPDATE payroll_runs SET status = 'PAID' WHERE period = '2026-11'")
             conn.execute("UPDATE payroll_items SET payment_status = 'PAID'")
 
-        assert mgr.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 200
-        assert staff.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 403
+        slip_ok = emp_user.get(f"/api/v1/portal/payslip/{p_items['EMP-003']['id']}")
+        assert slip_ok.status_code == 200
+        assert slip_ok.json()["employee_code"] == "EMP-003"
+
+        # Konfirmasi Surat Peringatan oleh karyawan
+        d_full = emp_user.get("/api/v1/portal/dashboard?period=2026-11").json()
+        assert len(d_full["warnings"]["formal_letters"]) == 1
+        assert len(d_full["warnings"]["kpi_disciplinary_notes"]) == 1
+        assert d_full["warnings"]["active_count"] == 2
+        ack = emp_user.post(f"/api/v1/portal/warnings/{sp_id}/acknowledge")
+        assert ack.status_code == 200 and ack.json()["acknowledged_at"] != ""
+
+        # Pastikan tidak ada panggilan outbound ke divisi lain sama sekali
+        with db_mod.db_session(test_db) as conn:
+            outbound_cnt = conn.execute(
+                "SELECT COUNT(*) FROM integration_logs WHERE direction = 'OUTBOUND'"
+            ).fetchone()[0]
+        assert outbound_cnt == 0

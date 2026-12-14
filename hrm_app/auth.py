@@ -1,6 +1,7 @@
 """Mekanisme autentikasi token Bearer (gaya OAuth2 client_credentials) dan pencatatan log inbound."""
 import hashlib
 import hmac
+import os
 import secrets
 import time
 from datetime import datetime
@@ -205,17 +206,18 @@ def require_scope(required: str):
 
 
 # ---------------------------------------------------------------------------
-# Login UI & RBAC 2 Peran (HR_MANAGER, HR_ADMIN)
+# Login UI & RBAC 3 Peran (HR_MANAGER, HR_ADMIN, EMPLOYEE)
 # ---------------------------------------------------------------------------
-VALID_ROLES = ("HR_MANAGER", "HR_ADMIN")
+VALID_ROLES = ("HR_MANAGER", "HR_ADMIN", "EMPLOYEE")
 ROLE_LABELS = {
     "HR_MANAGER": "HR Manager",
     "HR_ADMIN": "HR Admin",
+    "EMPLOYEE": "Karyawan",
 }
 
 
 def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
-    """Cocokkan kredensial pengguna dengan tabel users beserta peran RBAC-nya."""
+    """Cocokkan kredensial pengguna dengan tabel users, atau login mandiri menggunakan kode karyawan."""
     with db_session() as conn:
         row = conn.execute(
             """
@@ -226,9 +228,29 @@ def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
             """,
             (username,),
         ).fetchone()
-    if not row or not verify_secret(password, row["password_hash"]):
+        if row:
+            if not verify_secret(password, row["password_hash"]):
+                return None
+            return _session_user(row)
+
+        emp = conn.execute(
+            """
+            SELECT employee_code, full_name
+            FROM employees
+            WHERE UPPER(employee_code) = UPPER(?) AND status != 'NONAKTIF'
+            """,
+            (username,),
+        ).fetchone()
+    emp_pw = os.environ.get("HRM_EMPLOYEE_PASSWORD", "karyawan123")
+    if not emp or not hmac.compare_digest(password.encode("utf-8"), emp_pw.encode("utf-8")):
         return None
-    return _session_user(row)
+    return {
+        "username": emp["employee_code"],
+        "display_name": emp["full_name"] or emp["employee_code"],
+        "role": "EMPLOYEE",
+        "role_label": ROLE_LABELS["EMPLOYEE"],
+        "employee_code": emp["employee_code"],
+    }
 
 
 def _session_user(row: Any) -> dict[str, Any] | None:
@@ -260,11 +282,28 @@ def is_local_request(request: Request) -> bool:
     return origin is None or urlparse(origin).hostname in local_hosts
 
 
-def demo_user_for_role(role: str) -> dict[str, Any] | None:
-    """Akun pertama dengan peran tersebut, untuk tombol masuk cepat di komputer server."""
+def demo_user_for_role(role: str, employee_code: str = "") -> dict[str, Any] | None:
+    """Akun demo untuk peran tersebut (atau karyawan tertentu), untuk tombol masuk cepat di komputer server."""
     if role not in VALID_ROLES:
         return None
     with db_session() as conn:
+        if role == "EMPLOYEE" and employee_code.strip():
+            emp = conn.execute(
+                """
+                SELECT employee_code, full_name
+                FROM employees
+                WHERE UPPER(employee_code) = UPPER(?) AND status != 'NONAKTIF'
+                """,
+                (employee_code.strip(),),
+            ).fetchone()
+            if emp:
+                return {
+                    "username": emp["employee_code"],
+                    "display_name": emp["full_name"] or emp["employee_code"],
+                    "role": "EMPLOYEE",
+                    "role_label": ROLE_LABELS["EMPLOYEE"],
+                    "employee_code": emp["employee_code"],
+                }
         row = conn.execute(
             """
             SELECT username, display_name, role, COALESCE(employee_code, '') AS employee_code

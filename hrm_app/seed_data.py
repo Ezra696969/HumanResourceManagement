@@ -181,8 +181,14 @@ def seed_database(
                 "HR_ADMIN",
                 "",
             ),
+            (
+                os.environ.get("HRM_EMPLOYEE_USERNAME", "karyawan"),
+                os.environ.get("HRM_EMPLOYEE_PASSWORD", "karyawan123"),
+                "Karyawan (Portal Mandiri)",
+                "EMPLOYEE",
+                os.environ.get("HRM_EMPLOYEE_CODE", "EMP-003"),
+            ),
         )
-        conn.execute("DELETE FROM users WHERE role = 'EMPLOYEE'")
         for uname, upass, dname, role, ecode in demo_accounts:
             conn.execute(
                 """

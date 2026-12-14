@@ -200,3 +200,23 @@ class InboundClientCreate(BaseModel):
     client_secret: str = Field(..., min_length=6)
     partner_name: str = Field(..., min_length=3)
     allowed_scopes: str = "read,write"
+
+
+class PortalLeaveCreate(BaseModel):
+    leave_type: Literal["TAHUNAN", "SAKIT", "MELAHIRKAN", "KHUSUS"] = "TAHUNAN"
+    start_date: str
+    end_date: str
+    reason: str = Field(..., min_length=3)
+
+
+class WarningLetterCreate(BaseModel):
+    employee_id: int
+    sp_level: Literal["SP1", "SP2", "SP3"] = "SP1"
+    issued_date: str
+    valid_until: str = ""
+    reason: str = Field(..., min_length=3)
+    description: str = ""
+
+
+class WarningLetterUpdate(BaseModel):
+    status: Literal["AKTIF", "SELESAI", "DICABUT"]

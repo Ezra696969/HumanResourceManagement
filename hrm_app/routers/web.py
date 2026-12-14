@@ -66,20 +66,45 @@ def _check_page_role(request: Request, *allowed_roles: str):
 def page_login(request: Request, next: str = "/"):
     user = session_for(request)
     if user:
-        return RedirectResponse(url=_safe_next(next), status_code=303)
+        target = "/portal" if user.get("role") == "EMPLOYEE" and _safe_next(next) in ("/", "") else _safe_next(next)
+        return RedirectResponse(url=target, status_code=303)
     return _login_page(request, next)
 
 
 def _login_page(request: Request, next: str, error: str | None = None, status_code: int = 200) -> HTMLResponse:
+    local = is_local_request(request)
+    demo_employees = []
+    if local:
+        with db_session() as conn:
+            demo_employees = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT employee_code, full_name, position_title
+                    FROM employees
+                    WHERE status != 'NONAKTIF'
+                    ORDER BY employee_code
+                    """
+                ).fetchall()
+            ]
     return templates.TemplateResponse(
         request, "login.html",
-        {"request": request, "error": error, "next": _safe_next(next), "quick_login": is_local_request(request)},
+        {
+            "request": request,
+            "error": error,
+            "next": _safe_next(next),
+            "quick_login": local,
+            "demo_employees": demo_employees,
+        },
         status_code=status_code,
     )
 
 
 def _start_session(user: dict, next: str) -> RedirectResponse:
-    response = RedirectResponse(url=_safe_next(next), status_code=303)
+    target = _safe_next(next)
+    if user.get("role") == "EMPLOYEE" and target in ("/", ""):
+        target = "/portal"
+    response = RedirectResponse(url=target, status_code=303)
     response.set_cookie(SESSION_COOKIE, create_session(user), httponly=True,
                         samesite="lax", max_age=SESSION_TTL_SECONDS)
     return response
@@ -94,15 +119,15 @@ def submit_login(request: Request, username: str = Form(""), password: str = For
 
 
 @web_router.post("/login/cepat", response_class=HTMLResponse)
-def submit_quick_login(request: Request, role: str = Form("")):
+def submit_quick_login(request: Request, role: str = Form(""), employee_code: str = Form("")):
     """Masuk sekali klik untuk demo. Hanya di komputer server; lewat ngrok tetap wajib sandi."""
     if not is_local_request(request):
         return _login_page(request, "/", "Masuk cepat hanya bisa di komputer yang menjalankan HRM.", 403)
-    user = demo_user_for_role(role)
+    user = demo_user_for_role(role, employee_code)
     if not user:
         return _login_page(request, "/", "Akun untuk peran itu belum ada.", 400)
     close_session(request)
-    return _start_session(user, "/")
+    return _start_session(user, "/portal" if user.get("role") == "EMPLOYEE" else "/")
 
 
 @web_router.post("/logout")
@@ -116,10 +141,21 @@ def logout(request: Request):
 
 @web_router.get("/", response_class=HTMLResponse)
 def page_dashboard(request: Request):
+    user = session_for(request)
+    if user and user.get("role") == "EMPLOYEE":
+        return RedirectResponse(url="/portal", status_code=303)
     denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
     if denied:
         return denied
     return templates.TemplateResponse(request, "dashboard.html", _base_context(request, "dashboard", "Dashboard Eksekutif HRM"))
+
+
+@web_router.get("/portal", response_class=HTMLResponse)
+def page_employee_portal(request: Request):
+    denied = _check_page_role(request, "EMPLOYEE")
+    if denied:
+        return denied
+    return templates.TemplateResponse(request, "portal.html", _base_context(request, "portal", "Portal Mandiri Karyawan"))
 
 
 @web_router.get("/employees", response_class=HTMLResponse)

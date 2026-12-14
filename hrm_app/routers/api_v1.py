@@ -1,6 +1,7 @@
 """Seluruh endpoint REST API HRM (Internal UI & External Partner Provider Kelompok 2, 7, 8)."""
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import date, datetime, timezone
 from typing import Any, Optional
@@ -33,7 +34,10 @@ from hrm_app.schemas import (
     PartnerConfigUpdate,
     PaymentCallbackRequest,
     PayrollGenerateRequest,
+    PortalLeaveCreate,
     TokenRequest,
+    WarningLetterCreate,
+    WarningLetterUpdate,
 )
 from hrm_app.seed_data import infer_labor_category, seed_database
 from hrm_app.services.bonus_service import (
@@ -62,6 +66,10 @@ from hrm_app.services.payroll_service import (
     get_payroll_run,
     get_payslip_item,
     list_payroll_runs,
+)
+from hrm_app.services.portal_service import (
+    build_employee_portal_data,
+    resolve_employee_for_user,
 )
 
 router = APIRouter()
@@ -698,7 +706,7 @@ def external_logs_summary(
 # ==============================================================================
 
 @router.get("/api/v1/auth/me", tags=["Internal HRM - System"])
-def get_current_user_info(user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "HR_ADMIN"))) -> dict[str, Any]:
+def get_current_user_info(user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "HR_ADMIN", "EMPLOYEE"))) -> dict[str, Any]:
     return user
 
 
@@ -1630,5 +1638,170 @@ def list_integration_logs(limit: int = Query(default=50, ge=1, le=200)) -> list[
             "SELECT * FROM integration_logs ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+# ==============================================================================
+# SURAT PERINGATAN (INTERNAL HR) & PORTAL MANDIRI KARYAWAN (TANPA PANGGILAN MITRA)
+# ==============================================================================
+
+def _portal_employee_or_404(user: dict[str, Any]) -> dict[str, Any]:
+    emp = resolve_employee_for_user(user)
+    if not emp:
+        raise HTTPException(status_code=404, detail="Profil karyawan untuk akun ini tidak ditemukan.")
+    return emp
+
+
+@router.get("/api/v1/warnings", tags=["Internal HRM - Karyawan"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
+def list_warning_letters(employee_id: Optional[int] = None) -> list[dict[str, Any]]:
+    sql = """
+        SELECT w.*, e.employee_code, e.full_name, d.name AS department_name
+        FROM warning_letters w
+        JOIN employees e ON e.id = w.employee_id
+        JOIN departments d ON d.id = e.department_id
+        WHERE 1=1
+    """
+    params: list[Any] = []
+    if employee_id is not None:
+        sql += " AND w.employee_id = ?"
+        params.append(employee_id)
+    sql += " ORDER BY w.issued_date DESC, w.id DESC"
+    with db_session() as conn:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+@router.post("/api/v1/warnings", status_code=201, tags=["Internal HRM - Karyawan"])
+def create_warning_letter(
+    payload: WarningLetterCreate,
+    user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "HR_ADMIN")),
+) -> dict[str, Any]:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        issued = parse_date(payload.issued_date).isoformat()
+        valid_until = parse_date(payload.valid_until).isoformat() if payload.valid_until.strip() else ""
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Format tanggal Surat Peringatan harus YYYY-MM-DD.")
+    if valid_until and valid_until < issued:
+        raise HTTPException(status_code=400, detail="Tanggal berlaku sampai tidak boleh sebelum tanggal terbit.")
+
+    with db_session() as conn:
+        emp = conn.execute("SELECT id FROM employees WHERE id = ?", (payload.employee_id,)).fetchone()
+        if not emp:
+            raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
+        letter_num = _next_code(conn, "warning_letters", "letter_number", "SP-2026-", 3)
+        cur = conn.execute(
+            """
+            INSERT INTO warning_letters (
+                letter_number, employee_id, sp_level, issued_date, valid_until,
+                reason, description, status, issued_by, acknowledged_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'AKTIF', ?, '', ?)
+            """,
+            (
+                letter_num,
+                payload.employee_id,
+                payload.sp_level,
+                issued,
+                valid_until,
+                payload.reason.strip(),
+                payload.description.strip(),
+                user.get("display_name") or user.get("username") or "HR",
+                now,
+            ),
+        )
+        row = conn.execute(
+            """
+            SELECT w.*, e.employee_code, e.full_name, d.name AS department_name
+            FROM warning_letters w
+            JOIN employees e ON e.id = w.employee_id
+            JOIN departments d ON d.id = e.department_id
+            WHERE w.id = ?
+            """,
+            (cur.lastrowid,),
+        ).fetchone()
+    return dict(row)
+
+
+@router.patch("/api/v1/warnings/{warning_id}", tags=["Internal HRM - Karyawan"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
+def update_warning_letter_status(warning_id: int, payload: WarningLetterUpdate) -> dict[str, Any]:
+    with db_session() as conn:
+        cur = conn.execute(
+            "UPDATE warning_letters SET status = ? WHERE id = ?",
+            (payload.status, warning_id),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Surat Peringatan tidak ditemukan")
+        row = conn.execute("SELECT * FROM warning_letters WHERE id = ?", (warning_id,)).fetchone()
+    return dict(row)
+
+
+@router.get("/api/v1/portal/dashboard", tags=["Portal Mandiri Karyawan"])
+def get_employee_portal_dashboard(
+    period: str = Query(default=DEFAULT_PERIOD),
+    user: dict[str, Any] = Depends(require_roles("EMPLOYEE")),
+) -> dict[str, Any]:
+    if not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", period):
+        raise HTTPException(status_code=400, detail="Periode harus berformat YYYY-MM.")
+    emp = _portal_employee_or_404(user)
+    data = build_employee_portal_data(int(emp["id"]), period)
+    if not data:
+        raise HTTPException(status_code=404, detail="Data karyawan tidak ditemukan.")
+    return data
+
+
+@router.post("/api/v1/portal/leaves", status_code=201, tags=["Portal Mandiri Karyawan"])
+def create_portal_leave_request(
+    payload: PortalLeaveCreate,
+    user: dict[str, Any] = Depends(require_roles("EMPLOYEE")),
+) -> dict[str, Any]:
+    emp = _portal_employee_or_404(user)
+    return _create_leave_request_for_employee(
+        int(emp["id"]), payload.leave_type, payload.start_date, payload.end_date, payload.reason
+    )
+
+
+@router.get("/api/v1/portal/payslip/{item_id}", tags=["Portal Mandiri Karyawan"])
+def get_portal_payslip(
+    item_id: int,
+    user: dict[str, Any] = Depends(require_roles("EMPLOYEE")),
+) -> dict[str, Any]:
+    emp = _portal_employee_or_404(user)
+    item = get_payslip_item(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Slip gaji tidak ditemukan.")
+    if int(item["employee_id"]) != int(emp["id"]):
+        raise HTTPException(status_code=403, detail="Anda tidak memiliki akses ke slip gaji karyawan lain.")
+    if item.get("payment_status") != "PAID":
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "PAYSLIP_NOT_PAID",
+                "message": (
+                    "Slip gaji baru dapat dibuka setelah gaji Anda dibayarkan oleh Keuangan "
+                    f"(status bayar: {item.get('payment_status') or 'UNPAID'})."
+                ),
+            },
+        )
+    return item
+
+
+@router.post("/api/v1/portal/warnings/{warning_id}/acknowledge", tags=["Portal Mandiri Karyawan"])
+def acknowledge_portal_warning(
+    warning_id: int,
+    user: dict[str, Any] = Depends(require_roles("EMPLOYEE")),
+) -> dict[str, Any]:
+    emp = _portal_employee_or_404(user)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM warning_letters WHERE id = ?", (warning_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Surat Peringatan tidak ditemukan.")
+        if int(row["employee_id"]) != int(emp["id"]):
+            raise HTTPException(status_code=403, detail="Anda tidak memiliki akses ke Surat Peringatan ini.")
+        if not str(row["acknowledged_at"] or "").strip():
+            conn.execute(
+                "UPDATE warning_letters SET acknowledged_at = ? WHERE id = ?",
+                (now, warning_id),
+            )
+            row = conn.execute("SELECT * FROM warning_letters WHERE id = ?", (warning_id,)).fetchone()
+    return dict(row)
 
 

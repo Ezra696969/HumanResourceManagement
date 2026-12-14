@@ -1,0 +1,739 @@
+{% extends "base.html" %}
+{% block page_header %}{% endblock %}
+
+{% block content %}
+<!-- Header Identitas Karyawan & Pemilih Periode -->
+<div class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+  <div class="space-y-1 min-w-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <h1 class="text-xl font-bold text-slate-900" id="pt-name">Memuat profil karyawan...</h1>
+      <span class="badge badge-slate font-mono" id="pt-code">-</span>
+      <span id="pt-labor-badge"></span>
+      <span id="pt-status-badge"></span>
+    </div>
+    <div class="text-xs text-slate-500" id="pt-meta">Portal Mandiri Karyawan · Data internal HRM (tanpa panggilan keluar)</div>
+  </div>
+  <div class="flex flex-wrap items-center gap-2.5">
+    <label class="text-xs font-semibold text-slate-600 flex items-center gap-2">
+      <span>Periode:</span>
+      <input id="portal-period" type="month" value="{{ default_period }}" onchange="loadPortal()"
+             class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-medium bg-white text-slate-800" />
+    </label>
+    <button type="button" onclick="loadPortal()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+      Muat Ulang
+    </button>
+  </div>
+</div>
+
+<!-- Ringkasan 4 Kartu Utama -->
+<section id="sec-overview" class="no-print grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Kehadiran Periode Ini</div>
+    <div class="text-2xl font-bold text-slate-900 mt-1" id="kpi-present">0 / 0 hr</div>
+    <div class="text-xs text-slate-500 mt-1" id="kpi-present-sub">Lembur 0 jam · Alpha 0 hari</div>
+  </div>
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Sisa Jatah Cuti Tahunan</div>
+    <div class="text-2xl font-bold text-blue-700 mt-1" id="kpi-leave">0 hari</div>
+    <div class="text-xs text-slate-500 mt-1" id="kpi-leave-sub">Terpakai 0 hari · 0 menunggu</div>
+  </div>
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600">Proyeksi / Bonus Gajian</div>
+    <div class="text-2xl font-bold text-emerald-700 mt-1" id="kpi-bonus">Rp 0</div>
+    <div class="text-xs text-slate-500 mt-1" id="kpi-bonus-sub">-</div>
+  </div>
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="text-xs font-bold text-slate-600" id="kpi-pay-label">Gaji Bersih / Gaji Tetap</div>
+    <div class="text-2xl font-bold text-slate-900 mt-1" id="kpi-pay">Rp 0</div>
+    <div class="text-xs text-slate-500 mt-1" id="kpi-pay-sub">-</div>
+  </div>
+</section>
+
+<!-- 1. Absensi & Lembur -->
+<section id="sec-attendance" class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="font-bold text-slate-900">Absensi, Shift &amp; Lembur Saya</h2>
+      <p class="text-xs text-slate-500">Rekap kehadiran harian dan catatan jam lembur pada periode terpilih</p>
+    </div>
+    <div class="flex flex-wrap gap-1.5 text-xs" id="att-summary-chips"></div>
+  </div>
+  <div class="table-wrap max-h-80 overflow-y-auto">
+    <table class="w-full text-xs text-left">
+      <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50 sticky top-0">
+        <tr>
+          <th class="p-3">Tanggal</th>
+          <th class="p-3">Status</th>
+          <th class="p-3">Shift</th>
+          <th class="p-3 text-right">Jam Kerja</th>
+          <th class="p-3 text-right">Lembur</th>
+          <th class="p-3">Sumber</th>
+          <th class="p-3">Catatan</th>
+        </tr>
+      </thead>
+      <tbody id="pt-att-body" class="divide-y divide-slate-100"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 2. Jatah Cuti & Ajukan Cuti Mandiri -->
+<section id="sec-leave" class="no-print grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
+  <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h2 class="font-bold text-slate-900">Ajukan Cuti / Izin Sakit</h2>
+        <p class="text-xs text-slate-500">Hari kerja dihitung otomatis Senin–Jumat dan menunggu persetujuan HR Manager</p>
+      </div>
+      <span class="badge badge-blue whitespace-nowrap" id="pt-quota-pill">Sisa: 0 hr</span>
+    </div>
+    <form id="portal-leave-form" onsubmit="submitPortalLeave(event)" class="space-y-3 text-sm">
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Jenis Cuti *</label>
+        <select id="pt-lv-type" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white">
+          <option value="TAHUNAN">Cuti Tahunan (memotong jatah cuti)</option>
+          <option value="SAKIT">Sakit</option>
+          <option value="MELAHIRKAN">Cuti Melahirkan</option>
+          <option value="KHUSUS">Cuti Khusus</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Mulai Tanggal *</label>
+          <input id="pt-lv-start" type="date" required class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Sampai Tanggal *</label>
+          <input id="pt-lv-end" type="date" required class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Alasan Pengajuan *</label>
+        <textarea id="pt-lv-reason" rows="2" required minlength="3" placeholder="Jelaskan keperluan cuti atau kondisi sakit..." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+      </div>
+      <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition">
+        Kirim Pengajuan Cuti
+      </button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-3 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="font-bold text-slate-900">Riwayat Pengajuan Cuti Saya</h2>
+      <span class="text-xs text-slate-500" id="pt-lv-count">0 pengajuan</span>
+    </div>
+    <div class="table-wrap max-h-80 overflow-y-auto">
+      <table class="w-full text-xs text-left">
+        <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50 sticky top-0">
+          <tr>
+            <th class="p-3">Jenis</th>
+            <th class="p-3">Tanggal</th>
+            <th class="p-3 text-right">Durasi</th>
+            <th class="p-3">Alasan</th>
+            <th class="p-3">Status</th>
+            <th class="p-3">Diputuskan Oleh</th>
+          </tr>
+        </thead>
+        <tbody id="pt-lv-body" class="divide-y divide-slate-100"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Bonus & Proyeksi Penerimaan Saat Gajian -->
+<section id="sec-bonus" class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="font-bold text-slate-900">Bonus &amp; Insentif Saat Gajian</h2>
+      <p class="text-xs text-slate-500" id="pt-bon-status-text">Rincian hak bonus pada periode terpilih berdasarkan 3 jalur kompensasi</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="pt-bon-badge"></span>
+      <span class="text-lg font-bold text-emerald-700" id="pt-bon-total">Rp 0</span>
+    </div>
+  </div>
+
+  <div id="pt-bon-banner" class="hidden rounded-lg px-3 py-2 text-xs font-medium border"></div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+    <div class="rounded-xl border border-slate-200 p-4 bg-slate-50/70 space-y-1">
+      <div class="text-xs font-bold text-slate-600">1. Bonus Kinerja / KPI</div>
+      <div class="text-xl font-bold text-slate-900" id="pt-bon-kpi-amt">Rp 0</div>
+      <div class="text-xs text-slate-500" id="pt-bon-kpi-meta">Skor: -</div>
+    </div>
+    <div class="rounded-xl border border-slate-200 p-4 bg-slate-50/70 space-y-1">
+      <div class="text-xs font-bold text-slate-600" id="pt-bon-target-title">2. Bonus Target / Produktivitas</div>
+      <div class="text-xl font-bold text-blue-700" id="pt-bon-target-amt">Rp 0</div>
+      <div class="text-xs text-slate-500" id="pt-bon-target-meta">-</div>
+    </div>
+    <div class="rounded-xl border border-slate-200 p-4 bg-slate-50/70 space-y-1">
+      <div class="text-xs font-bold text-slate-600">3. Bonus Kehadiran Penuh</div>
+      <div class="text-xl font-bold text-amber-700" id="pt-bon-att-amt">Rp 0</div>
+      <div class="text-xs text-slate-500" id="pt-bon-att-meta">-</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div>
+      <div class="text-xs font-bold text-slate-700 mb-2">Simulasi Tier Bonus KPI (Berdasarkan Gaji Pokok Anda)</div>
+      <div class="table-wrap">
+        <table class="w-full text-xs text-left">
+          <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+            <tr>
+              <th class="p-2.5">Grade</th>
+              <th class="p-2.5">Rentang Nilai</th>
+              <th class="p-2.5 text-right">Tarif</th>
+              <th class="p-2.5 text-right">Nominal Bonus KPI</th>
+              <th class="p-2.5">Keterangan</th>
+            </tr>
+          </thead>
+          <tbody id="pt-kpi-tiers-body" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <div class="text-xs font-bold text-slate-700 mb-2">Riwayat Perhitungan Bonus Saya</div>
+      <div class="table-wrap">
+        <table class="w-full text-xs text-left">
+          <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+            <tr>
+              <th class="p-2.5">Periode</th>
+              <th class="p-2.5">KPI</th>
+              <th class="p-2.5 text-right">Total Bonus</th>
+              <th class="p-2.5">Status Persetujuan</th>
+            </tr>
+          </thead>
+          <tbody id="pt-bon-hist-body" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Jumlah Gaji & Slip Gaji -->
+<section id="sec-payroll" class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="font-bold text-slate-900">Jumlah Gaji &amp; Slip Gaji Digital</h2>
+      <p class="text-xs text-slate-500">Struktur upah tetap Anda dan riwayat pembayaran gaji per periode (slip terbuka setelah dibayar Keuangan)</p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs">
+    <div>
+      <div class="text-slate-500">Gaji Pokok</div>
+      <div class="font-bold text-slate-900 text-sm mt-0.5" id="pt-sal-base">Rp 0</div>
+    </div>
+    <div>
+      <div class="text-slate-500">Tunjangan Tetap</div>
+      <div class="font-bold text-slate-900 text-sm mt-0.5" id="pt-sal-allow">Rp 0</div>
+    </div>
+    <div>
+      <div class="text-slate-500">Total Gaji Tetap</div>
+      <div class="font-bold text-blue-700 text-sm mt-0.5" id="pt-sal-fixed">Rp 0</div>
+    </div>
+    <div>
+      <div class="text-slate-500">Tarif Lembur / Jam</div>
+      <div class="font-bold text-slate-900 text-sm mt-0.5" id="pt-sal-ot">Rp 0</div>
+    </div>
+    <div>
+      <div class="text-slate-500">Rekening &amp; PTKP</div>
+      <div class="font-semibold text-slate-800 mt-0.5" id="pt-sal-bank">-</div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="w-full text-xs text-left">
+      <thead class="uppercase text-slate-500 border-b border-slate-200 bg-slate-50">
+        <tr>
+          <th class="p-3">Periode &amp; Batch</th>
+          <th class="p-3 text-right">Pokok &amp; Tunjangan</th>
+          <th class="p-3 text-right">Lembur</th>
+          <th class="p-3 text-right">Komisi &amp; Bonus</th>
+          <th class="p-3 text-right">Potongan</th>
+          <th class="p-3 text-right">Take Home Pay</th>
+          <th class="p-3">Status Pembayaran</th>
+          <th class="p-3 text-right">Slip Gaji</th>
+        </tr>
+      </thead>
+      <tbody id="pt-pay-body" class="divide-y divide-slate-100"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 5. Surat Peringatan & Catatan Disipliner -->
+<section id="sec-warnings" class="no-print bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="font-bold text-slate-900">Surat Peringatan (SP) &amp; Catatan Disipliner</h2>
+      <p class="text-xs text-slate-500">Daftar Surat Peringatan resmi dari HR maupun tindak lanjut disipliner dari evaluasi KPI</p>
+    </div>
+    <span class="badge badge-slate" id="pt-sp-badge">0 catatan aktif</span>
+  </div>
+
+  <div id="pt-sp-list" class="space-y-3 text-xs"></div>
+
+  <div id="pt-kpi-fu-wrap" class="hidden space-y-2 pt-2 border-t border-slate-100">
+    <div class="text-xs font-bold text-slate-700">Catatan Tindak Lanjut Evaluasi KPI (&lt; 70)</div>
+    <div id="pt-kpi-fu-list" class="space-y-2 text-xs"></div>
+  </div>
+</section>
+
+<!-- Modal Slip Gaji Printable -->
+<div id="payslip-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+    <div class="no-print flex justify-between items-center border-b border-slate-200 pb-3 mb-4">
+      <h3 class="font-bold text-lg text-slate-900">Slip Gaji Digital Karyawan</h3>
+      <div class="flex gap-2">
+        <button type="button" onclick="window.print()" class="px-3 py-1 bg-slate-900 text-white rounded text-xs font-semibold">Cetak / PDF</button>
+        <button type="button" onclick="closePrintModal('payslip-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+    </div>
+    <div id="payslip-content" class="text-sm space-y-3"></div>
+  </div>
+</div>
+
+<!-- Modal Surat Peringatan Printable -->
+<div id="warning-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+    <div class="no-print flex justify-between items-center border-b border-slate-200 pb-3 mb-4">
+      <h3 class="font-bold text-lg text-slate-900">Dokumen Surat Peringatan</h3>
+      <div class="flex gap-2">
+        <button type="button" onclick="window.print()" class="px-3 py-1 bg-slate-900 text-white rounded text-xs font-semibold">Cetak / PDF</button>
+        <button type="button" onclick="closePrintModal('warning-preview-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+    </div>
+    <div id="warning-preview-content" class="text-xs space-y-4"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PORTAL_STATE = { data: null };
+
+function portalLaborMeta(cat) {
+  const c = String(cat || "INDIRECT_LABOR").toUpperCase();
+  if (c === "DIRECT_LABOR") return "badge-blue";
+  if (c === "COMMERCIAL_SALES") return "badge-purple";
+  return "badge-slate";
+}
+
+function bonusBannerMeta(cur) {
+  if (!cur || cur.is_estimate) {
+    return ["bg-slate-50 border-slate-200 text-slate-700", "Estimasi Sementara", "badge-slate"];
+  }
+  const st = String(cur.run_status || "DRAFT").toUpperCase();
+  if (st === "APPLIED_TO_PAYROLL") return ["bg-emerald-50 border-emerald-200 text-emerald-800", "Masuk Payroll", "badge-green"];
+  if (st === "VERIFIED_FINANCE") return ["bg-emerald-50 border-emerald-200 text-emerald-800", "Disetujui Keuangan", "badge-green"];
+  if (st === "PENDING_FINANCE_APPROVAL") return ["bg-amber-50 border-amber-200 text-amber-800", "Menunggu Keuangan", "badge-amber"];
+  if (st === "BUDGET_INSUFFICIENT") return ["bg-rose-50 border-rose-200 text-rose-800", "Anggaran Tertunda", "badge-red"];
+  return ["bg-blue-50 border-blue-200 text-blue-800", "Draft HR", "badge-blue"];
+}
+
+function payStatusBadge(status, note = "") {
+  const s = String(status || "UNPAID").toUpperCase();
+  const tip = note ? ` title="${esc(note)}"` : "";
+  if (s === "PAID") return `<span class="badge badge-green"${tip}>Sudah Dibayar</span>`;
+  if (s === "FAILED") return `<span class="badge badge-red"${tip}>Gagal Transfer</span>`;
+  return `<span class="badge badge-amber"${tip}>Belum Dibayar</span>`;
+}
+
+function openPrintModal(id) {
+  ["payslip-modal", "warning-preview-modal"].forEach(mid => {
+    const el = document.getElementById(mid);
+    if (!el) return;
+    if (mid === id) {
+      el.classList.remove("hidden", "no-print");
+    } else {
+      el.classList.add("hidden", "no-print");
+    }
+  });
+}
+
+function closePrintModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add("hidden", "no-print");
+}
+
+async function loadPortal() {
+  const period = document.getElementById("portal-period").value || "{{ default_period }}";
+  try {
+    const d = await apiFetch(`/api/v1/portal/dashboard?period=${encodeURIComponent(period)}`);
+    PORTAL_STATE.data = d;
+    renderPortal(d);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function renderPortal(d) {
+  const p = d.profile;
+  const att = d.attendance.summary;
+  const lv = d.leaves;
+  const bon = d.bonus;
+  const bcur = bon.current;
+  const pay = d.payroll;
+  const pcur = pay.current;
+  const warn = d.warnings;
+
+  // Header
+  document.getElementById("pt-name").textContent = p.full_name;
+  document.getElementById("pt-code").textContent = p.employee_code;
+  document.getElementById("pt-labor-badge").innerHTML = laborCategoryBadge(p.labor_category);
+  document.getElementById("pt-status-badge").innerHTML = statusBadge(p.status);
+  document.getElementById("pt-meta").textContent =
+    `${p.position_title} · ${p.department_name} (${p.cost_center}) · ${p.employment_type} · PTKP ${p.ptkp_status} · Gabung ${p.join_date}`;
+
+  // Overview KPI
+  document.getElementById("kpi-present").textContent = `${att.present_days} / ${att.workdays} hr`;
+  document.getElementById("kpi-present-sub").textContent = `Lembur ${att.overtime_hours} jam (${att.overtime_source}) · Alpha ${att.counts.ALPHA || 0} hari`;
+
+  document.getElementById("kpi-leave").textContent = `${lv.quota_remaining} hari`;
+  document.getElementById("kpi-leave-sub").textContent = `Terpakai ${lv.used_annual_days} hr tahunan · ${lv.pending_count} menunggu persetujuan`;
+
+  const displayBonusAmt = bon.track === "sales" && !bcur.is_estimate
+    ? Number(bcur.total_bonus || 0)
+    : Number(bcur.total_bonus || 0);
+  document.getElementById("kpi-bonus").textContent = formatRupiah(displayBonusAmt);
+  const [, bonBadgeText] = bonusBannerMeta(bcur);
+  document.getElementById("kpi-bonus-sub").textContent = `${bonBadgeText} · KPI ${bcur.kpi_grade === "-" ? "belum dinilai" : `Grade ${bcur.kpi_grade} (${bcur.kpi_score})`}`;
+
+  if (pcur) {
+    document.getElementById("kpi-pay-label").textContent = `Gaji Bersih (${d.period})`;
+    document.getElementById("kpi-pay").textContent = formatRupiah(pcur.net_salary);
+    document.getElementById("kpi-pay-sub").textContent =
+      pcur.payment_status === "PAID" ? "Sudah dibayar Keuangan · Slip siap dibuka" : `Batch ${pcur.batch_status} · Menunggu pembayaran Keuangan`;
+  } else {
+    document.getElementById("kpi-pay-label").textContent = "Gaji Tetap Bulanan";
+    document.getElementById("kpi-pay").textContent = formatRupiah(pay.fixed_structure.total_fixed);
+    document.getElementById("kpi-pay-sub").textContent = `Payroll ${d.period} belum dihitung HR`;
+  }
+
+  // Section 1: Absensi
+  const chips = [
+    ["Hadir", att.counts.HADIR, "badge-green"],
+    ["Terlambat", att.counts.TERLAMBAT, "badge-amber"],
+    ["Cuti", att.counts.CUTI, "badge-blue"],
+    ["Sakit", att.counts.SAKIT, "badge-purple"],
+    ["Izin", att.counts.IZIN, "badge-slate"],
+    ["Alpha", att.counts.ALPHA, "badge-red"],
+    ["Lembur", `${att.overtime_hours} jam`, "badge-blue"],
+  ];
+  document.getElementById("att-summary-chips").innerHTML = chips
+    .map(([lbl, val, cls]) => `<span class="badge ${cls}">${lbl}: ${val}</span>`)
+    .join("");
+
+  const logs = d.attendance.logs || [];
+  document.getElementById("pt-att-body").innerHTML = logs.length
+    ? logs.map(a => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-3 font-mono text-slate-700">${esc(a.work_date)}</td>
+          <td class="p-3">${statusBadge(a.status)}</td>
+          <td class="p-3">${shiftBadge(a.shift_code)}</td>
+          <td class="p-3 text-right">${Number(a.regular_hours || 0)} jam</td>
+          <td class="p-3 text-right font-semibold ${Number(a.overtime_hours) > 0 ? "text-blue-700" : "text-slate-400"}">${Number(a.overtime_hours || 0)} jam</td>
+          <td class="p-3"><span class="badge ${a.source === "SCM_SYNC" ? "badge-blue" : "badge-slate"}">${esc(a.source)}</span></td>
+          <td class="p-3 text-slate-600">${esc(a.note || "-")}</td>
+        </tr>
+      `).join("")
+    : `<tr><td colspan="7" class="p-6 text-center text-slate-400">Belum ada catatan absensi pada periode ${esc(d.period)}.</td></tr>`;
+
+  // Section 2: Cuti
+  document.getElementById("pt-quota-pill").textContent = `Sisa: ${lv.quota_remaining} hr`;
+  document.getElementById("pt-lv-count").textContent = `${lv.items.length} pengajuan`;
+  document.getElementById("pt-lv-body").innerHTML = lv.items.length
+    ? lv.items.map(item => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-3 font-semibold text-slate-800">${esc(item.leave_type)}</td>
+          <td class="p-3 font-mono text-slate-600">${esc(item.start_date)} s/d ${esc(item.end_date)}</td>
+          <td class="p-3 text-right font-semibold">${item.days_count} hr</td>
+          <td class="p-3 text-slate-600">${esc(item.reason)}</td>
+          <td class="p-3">${statusBadge(item.status)}</td>
+          <td class="p-3 text-slate-500">${esc(item.reviewed_by || "-")}</td>
+        </tr>
+      `).join("")
+    : `<tr><td colspan="6" class="p-6 text-center text-slate-400">Anda belum pernah mengajukan cuti.</td></tr>`;
+
+  // Section 3: Bonus Gajian
+  const [bannerCls, badgeTxt, badgeCls] = bonusBannerMeta(bcur);
+  document.getElementById("pt-bon-badge").innerHTML = `<span class="badge ${badgeCls}">${esc(badgeTxt)}</span>`;
+  document.getElementById("pt-bon-total").textContent = formatRupiah(bcur.total_bonus);
+  document.getElementById("pt-bon-status-text").textContent = bcur.status_label || "";
+
+  const bannerEl = document.getElementById("pt-bon-banner");
+  const extraBannerMsgs = [];
+  if (bcur.finance_note) extraBannerMsgs.push(`Catatan Keuangan: ${bcur.finance_note}`);
+  if (bcur.kpi_followup_note) extraBannerMsgs.push(`Tindak lanjut KPI: ${bcur.kpi_followup_note}`);
+  if (bon.track === "sales" && Number(bcur.target_bonus || 0) > 0) {
+    extraBannerMsgs.push("Untuk jalur Sales, komponen Target/Komisi 1% CRM dibayarkan di kolom Komisi Sales pada slip gaji agar tidak terhitung ganda.");
+  }
+  if (extraBannerMsgs.length) {
+    bannerEl.className = `rounded-lg px-3 py-2 text-xs font-medium border ${bannerCls}`;
+    bannerEl.textContent = extraBannerMsgs.join(" · ");
+    bannerEl.classList.remove("hidden");
+  } else {
+    bannerEl.classList.add("hidden");
+  }
+
+  document.getElementById("pt-bon-kpi-amt").textContent = formatRupiah(bcur.kpi_bonus);
+  document.getElementById("pt-bon-kpi-meta").textContent = bcur.kpi_grade === "-"
+    ? "Belum dinilai atasan (skor 0 = Rp 0)"
+    : `Nilai ${bcur.kpi_score} · Grade ${bcur.kpi_grade} (${bcur.kpi_rate_pct}% dari gaji pokok)`;
+
+  if (bon.track === "sales") {
+    document.getElementById("pt-bon-target-title").textContent = "2. Komisi Closing Sales (1% CRM)";
+    document.getElementById("pt-bon-target-amt").textContent = formatRupiah(bcur.target_bonus);
+    document.getElementById("pt-bon-target-meta").textContent = `${bcur.crm_deals_count || 0} deal tercatat pada periode ini`;
+  } else if (bon.track === "ops") {
+    document.getElementById("pt-bon-target-title").textContent = "2. Insentif Produktivitas (Lembur Ops)";
+    document.getElementById("pt-bon-target-amt").textContent = formatRupiah(bcur.target_bonus);
+    document.getElementById("pt-bon-target-meta").textContent = `${bcur.scm_overtime_hours || 0} jam lembur (>=10j: 1,5jt · >=5j: 1jt · >0j: 500rb)`;
+  } else {
+    document.getElementById("pt-bon-target-title").textContent = "2. Bonus Target Jalur Kantor";
+    document.getElementById("pt-bon-target-amt").textContent = "Rp 0";
+    document.getElementById("pt-bon-target-meta").textContent = "Karyawan kantor (Indirect) menggunakan Bonus KPI & Bonus Kehadiran";
+  }
+
+  document.getElementById("pt-bon-att-amt").textContent = formatRupiah(bcur.attendance_bonus);
+  document.getElementById("pt-bon-att-meta").textContent = bcur.attendance_reason || "-";
+
+  document.getElementById("pt-kpi-tiers-body").innerHTML = (bon.kpi_tiers || []).map(t => {
+    const active = bcur.kpi_grade === t.grade;
+    return `
+      <tr class="${active ? "bg-blue-50/70 font-semibold" : ""}">
+        <td class="p-2.5"><span class="badge ${t.grade === "A" ? "badge-green" : t.grade === "B" ? "badge-blue" : t.grade === "C" ? "badge-amber" : "badge-red"}">${t.grade}</span></td>
+        <td class="p-2.5">${esc(t.range)}</td>
+        <td class="p-2.5 text-right">${t.rate_pct}%</td>
+        <td class="p-2.5 text-right font-semibold">${formatRupiah(t.amount)}</td>
+        <td class="p-2.5 text-slate-600">${esc(t.note)}</td>
+      </tr>
+    `;
+  }).join("");
+
+  const bHist = bon.history || [];
+  document.getElementById("pt-bon-hist-body").innerHTML = bHist.length
+    ? bHist.map(h => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5 font-mono font-semibold text-slate-800">${esc(h.period)}</td>
+          <td class="p-2.5">${h.kpi_grade === "-" ? "Belum" : `Grade ${esc(h.kpi_grade)} (${h.kpi_score})`}</td>
+          <td class="p-2.5 text-right font-bold text-emerald-700">${formatRupiah(h.total_bonus)}</td>
+          <td class="p-2.5">${statusBadge(h.run_status)}</td>
+        </tr>
+      `).join("")
+    : `<tr><td colspan="4" class="p-5 text-center text-slate-400">Belum ada riwayat batch bonus yang diterbitkan HR.</td></tr>`;
+
+  // Section 4: Gaji & Slip Gaji
+  const fs = pay.fixed_structure;
+  document.getElementById("pt-sal-base").textContent = formatRupiah(fs.base_salary);
+  document.getElementById("pt-sal-allow").textContent = formatRupiah(fs.fixed_allowance);
+  document.getElementById("pt-sal-fixed").textContent = formatRupiah(fs.total_fixed);
+  document.getElementById("pt-sal-ot").textContent = formatRupiah(fs.overtime_rate);
+  document.getElementById("pt-sal-bank").textContent = `${fs.bank_name} ${fs.bank_account} · PTKP ${fs.ptkp_status}`;
+
+  const pHist = pay.history || [];
+  document.getElementById("pt-pay-body").innerHTML = pHist.length
+    ? pHist.map(it => {
+        const allowTotal = Number(it.fixed_allowance || 0) + Number(it.shift_allowance || 0);
+        const bonusTotal = Number(it.crm_commission || 0) + Number(it.other_bonus || 0);
+        const btn = it.payslip_available
+          ? `<button type="button" onclick="openPortalPayslip(${it.id})" class="px-2.5 py-1 rounded border border-blue-300 text-blue-700 font-semibold hover:bg-blue-50">Lihat Slip</button>`
+          : `<button type="button" disabled title="Slip aktif setelah gaji periode ini dibayar Keuangan" class="px-2.5 py-1 rounded border border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed">Terkunci</button>`;
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-3">
+              <div class="font-mono font-bold text-slate-900">${esc(it.period)}</div>
+              <div class="text-[11px] text-slate-500">${esc(it.batch_code)} · ${esc(it.batch_status)}</div>
+            </td>
+            <td class="p-3 text-right">
+              <div>${formatRupiah(it.base_salary)}</div>
+              <div class="text-[11px] text-slate-500">+ ${formatRupiah(allowTotal)}</div>
+            </td>
+            <td class="p-3 text-right">
+              <div>${formatRupiah(it.overtime_pay)}</div>
+              <div class="text-[11px] text-slate-400">${it.overtime_hours} jam</div>
+            </td>
+            <td class="p-3 text-right font-medium text-emerald-700">${formatRupiah(bonusTotal)}</td>
+            <td class="p-3 text-right text-rose-700">
+              <div>-${formatRupiah(it.total_deductions)}</div>
+              <div class="text-[11px] text-slate-400">TER ${esc(it.ter_category)} (${Number(it.ter_rate_pct || 0)}%) + BPJS</div>
+            </td>
+            <td class="p-3 text-right font-bold text-emerald-700">${formatRupiah(it.net_salary)}</td>
+            <td class="p-3">${payStatusBadge(it.payment_status, it.payment_note)}</td>
+            <td class="p-3 text-right">${btn}</td>
+          </tr>
+        `;
+      }).join("")
+    : `<tr><td colspan="8" class="p-6 text-center text-slate-400">Belum ada riwayat perhitungan gaji untuk akun ini.</td></tr>`;
+
+  // Section 5: Surat Peringatan
+  const activeCount = Number(warn.active_count || 0);
+  const spBadge = document.getElementById("pt-sp-badge");
+  spBadge.className = `badge ${activeCount > 0 ? "badge-red" : "badge-green"}`;
+  spBadge.textContent = activeCount > 0 ? `${activeCount} catatan aktif` : "Bersih (tidak ada SP aktif)";
+
+  const letters = warn.formal_letters || [];
+  document.getElementById("pt-sp-list").innerHTML = letters.length
+    ? letters.map(w => {
+        const spCls = w.sp_level === "SP3" ? "badge-red" : w.sp_level === "SP2" ? "badge-amber" : "badge-blue";
+        const stCls = w.status === "AKTIF" ? "badge-red" : w.status === "SELESAI" ? "badge-green" : "badge-slate";
+        return `
+          <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-wrap items-start justify-between gap-3">
+            <div class="space-y-1 flex-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-mono font-bold text-slate-900">${esc(w.letter_number)}</span>
+                <span class="badge ${spCls}">${esc(w.sp_level)}</span>
+                <span class="badge ${stCls}">${esc(w.status)}</span>
+                <span class="text-slate-500">Terbit ${esc(w.issued_date)}${w.valid_until ? ` · Berlaku s/d ${esc(w.valid_until)}` : ""}</span>
+              </div>
+              <div class="font-semibold text-slate-900">${esc(w.reason)}</div>
+              ${w.description ? `<div class="text-slate-600">${esc(w.description)}</div>` : ""}
+              <div class="text-[11px] text-slate-500">
+                Penerbit: ${esc(w.issued_by || "HR")} ·
+                ${w.acknowledged_at ? `Sudah Anda konfirmasi dibaca (${esc(w.acknowledged_at)})` : "Menunggu konfirmasi dibaca oleh Anda"}
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openWarningPreview(${w.id})" class="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-white">Lihat Surat</button>
+              ${!w.acknowledged_at ? `<button type="button" onclick="acknowledgeWarning(${w.id})" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800">Konfirmasi Dibaca</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<div class="p-5 rounded-xl border border-dashed border-slate-200 text-center text-slate-400">Belum ada Surat Peringatan resmi (SP1/SP2/SP3) yang tercatat untuk Anda.</div>`;
+
+  const kpiNotes = warn.kpi_disciplinary_notes || [];
+  const kpiWrap = document.getElementById("pt-kpi-fu-wrap");
+  if (kpiNotes.length) {
+    kpiWrap.classList.remove("hidden");
+    document.getElementById("pt-kpi-fu-list").innerHTML = kpiNotes.map(n => `
+      <div class="p-3 rounded-lg border border-amber-200 bg-amber-50/70 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="font-mono font-bold text-slate-900">${esc(n.period)}</span>
+          <span class="badge badge-red ml-1">KPI ${n.kpi_score} (${esc(n.kpi_grade)})</span>
+          <div class="text-slate-700 mt-1">${esc(n.kpi_followup_note || "Skor KPI di bawah standar minimum (< 70), menunggu catatan tindak lanjut atasan.")}</div>
+        </div>
+      </div>
+    `).join("");
+  } else {
+    kpiWrap.classList.add("hidden");
+  }
+}
+
+async function submitPortalLeave(ev) {
+  ev.preventDefault();
+  const payload = {
+    leave_type: document.getElementById("pt-lv-type").value,
+    start_date: document.getElementById("pt-lv-start").value,
+    end_date: document.getElementById("pt-lv-end").value,
+    reason: document.getElementById("pt-lv-reason").value.trim(),
+  };
+  try {
+    const res = await apiFetch("/api/v1/portal/leaves", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    showToast(`Pengajuan cuti #${res.id} (${res.days_count} hari kerja) terkirim ke HR Manager.`);
+    document.getElementById("pt-lv-reason").value = "";
+    await loadPortal();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function openPortalPayslip(itemId) {
+  try {
+    const p = await apiFetch(`/api/v1/portal/payslip/${itemId}`);
+    document.getElementById("payslip-content").innerHTML = `
+      <div class="border-b border-slate-200 pb-3">
+        <div class="font-bold text-base text-slate-900">{{ company.company_name }}</div>
+        <div class="text-xs text-slate-500">SLIP GAJI KARYAWAN · Periode ${esc(p.period)} (${esc(p.batch_code)})</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-lg">
+        <div><span class="text-slate-500">Nama:</span> <b>${esc(p.full_name)}</b></div>
+        <div><span class="text-slate-500">Kode:</span> <b class="font-mono">${esc(p.employee_code)}</b></div>
+        <div><span class="text-slate-500">Jabatan:</span> ${esc(p.position_title)}</div>
+        <div><span class="text-slate-500">Departemen:</span> ${esc(p.department_name)} (${esc(p.cost_center || '-')})</div>
+        <div><span class="text-slate-500">Status PTKP:</span> <b>${esc(p.ptkp_status || 'TK/0')}</b> (TER ${esc(p.ter_category || 'A')} · ${Number(p.ter_rate_pct || 0)}%)</div>
+        <div><span class="text-slate-500">NPWP / BPJS:</span> ${esc(p.npwp || '-')} / ${esc(p.bpjs_number || '-')}</div>
+        <div><span class="text-slate-500">Transfer:</span> ${esc(p.bank_name)} ${esc(p.bank_account)}</div>
+        <div><span class="text-slate-500">Status Bayar:</span> ${payStatusBadge(p.payment_status, p.payment_note)}</div>
+      </div>
+      <div class="space-y-1.5 text-xs">
+        <div class="font-bold text-slate-700 uppercase">Penerimaan</div>
+        <div class="flex justify-between"><span>Gaji Pokok</span><span>${formatRupiah(p.base_salary)}</span></div>
+        <div class="flex justify-between"><span>Tunjangan Tetap</span><span>${formatRupiah(p.fixed_allowance)}</span></div>
+        <div class="flex justify-between"><span>Tunjangan Shift Pabrik</span><span>${formatRupiah(p.shift_allowance || 0)}</span></div>
+        <div class="flex justify-between"><span>Upah Lembur (${p.overtime_hours} jam)</span><span>${formatRupiah(p.overtime_pay)}</span></div>
+        <div class="flex justify-between"><span>Komisi Sales (CRM)</span><span>${formatRupiah(p.crm_commission)}</span></div>
+        <div class="flex justify-between"><span>Bonus (KPI, Target &amp; Kehadiran)</span><span>${formatRupiah(p.other_bonus || 0)}</span></div>
+        <div class="flex justify-between font-bold border-t border-slate-200 pt-1"><span>Total Pendapatan Kotor</span><span>${formatRupiah(p.gross_salary)}</span></div>
+      </div>
+      <div class="space-y-1.5 text-xs">
+        <div class="font-bold text-slate-700 uppercase">Potongan Karyawan (PP 58/2023 &amp; BPJS)</div>
+        <div class="flex justify-between text-rose-700"><span>PPh 21 (TER ${esc(p.ter_category || 'A')} ${Number(p.ter_rate_pct || 0)}% dari ${formatRupiah(p.taxable_gross || p.gross_salary)})</span><span>-${formatRupiah(p.tax_pph21)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>BPJS Kesehatan Karyawan (1%)</span><span>-${formatRupiah(p.bpjs_kes_emp || 0)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>BPJS Ketenagakerjaan — JHT (2%)</span><span>-${formatRupiah(p.bpjs_jht_emp || 0)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>BPJS Ketenagakerjaan — JP (1%)</span><span>-${formatRupiah(p.bpjs_jp_emp || 0)}</span></div>
+        <div class="flex justify-between text-rose-700 font-semibold border-t border-slate-100 pt-1"><span>Total Potongan BPJS</span><span>-${formatRupiah(p.bpjs_deduction)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>Potongan Alpha</span><span>-${formatRupiah(p.absent_deduction)}</span></div>
+      </div>
+      <div class="space-y-1 text-xs bg-slate-50 p-3 rounded-lg">
+        <div class="font-bold text-slate-700 uppercase mb-1">Kontribusi BPJS Perusahaan (Non-Potongan)</div>
+        <div class="flex justify-between text-slate-600"><span>BPJS Kes (4%), JHT (3,7%), JP (2%), JKK &amp; JKM</span><span>${formatRupiah(p.bpjs_company_total || 0)}</span></div>
+      </div>
+      <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex justify-between items-center">
+        <span class="font-bold text-emerald-900">TAKE HOME PAY (GAJI BERSIH)</span>
+        <span class="text-lg font-bold text-emerald-700">${formatRupiah(p.net_salary)}</span>
+      </div>
+    `;
+    openPrintModal("payslip-modal");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function openWarningPreview(warningId) {
+  const d = PORTAL_STATE.data;
+  if (!d) return;
+  const w = (d.warnings.formal_letters || []).find(x => x.id === warningId);
+  if (!w) return;
+  const p = d.profile;
+  document.getElementById("warning-preview-content").innerHTML = `
+    <div class="border-b-2 border-slate-800 pb-3">
+      <div class="font-bold text-base text-slate-900">{{ company.company_name }}</div>
+      <div class="text-[11px] text-slate-500">{{ company.industry_label }}</div>
+      <div class="mt-2 font-bold text-sm text-rose-700">SURAT PERINGATAN (${esc(w.sp_level)}) · Nomor: ${esc(w.letter_number)}</div>
+    </div>
+    <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg">
+      <div><span class="text-slate-500">Nama:</span> <b>${esc(p.full_name)}</b></div>
+      <div><span class="text-slate-500">Kode:</span> <b class="font-mono">${esc(p.employee_code)}</b></div>
+      <div><span class="text-slate-500">Jabatan:</span> ${esc(p.position_title)}</div>
+      <div><span class="text-slate-500">Departemen:</span> ${esc(p.department_name)}</div>
+      <div><span class="text-slate-500">Tanggal Terbit:</span> ${esc(w.issued_date)}</div>
+      <div><span class="text-slate-500">Berlaku Sampai:</span> ${esc(w.valid_until || "-")}</div>
+    </div>
+    <div class="space-y-2 leading-relaxed text-slate-700">
+      <div><b>Pokok Pelanggaran / Evaluasi:</b> ${esc(w.reason)}</div>
+      <div><b>Uraian &amp; Arahan Perbaikan:</b><br/>${esc(w.description || "Harap meningkatkan kedisiplinan dan kepatuhan terhadap peraturan perusahaan serta standar K3/SOP.")}</div>
+    </div>
+    <div class="pt-3 border-t border-slate-200 flex justify-between text-[11px] text-slate-500">
+      <div>Diterbitkan oleh: <b>${esc(w.issued_by || "HR")}</b></div>
+      <div>Status: <b>${esc(w.status)}</b>${w.acknowledged_at ? ` · Dikonfirmasi ${esc(w.acknowledged_at)}` : ""}</div>
+    </div>
+  `;
+  openPrintModal("warning-preview-modal");
+}
+
+async function acknowledgeWarning(warningId) {
+  try {
+    const res = await apiFetch(`/api/v1/portal/warnings/${warningId}/acknowledge`, { method: "POST" });
+    showToast(`Surat Peringatan ${res.letter_number} telah dikonfirmasi dibaca.`);
+    await loadPortal();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+loadPortal();
+</script>
+{% endblock %}

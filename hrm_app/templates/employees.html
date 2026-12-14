@@ -47,6 +47,55 @@
   </div>
 </div>
 
+<!-- Modal Surat Peringatan (SP) Karyawan -->
+<div id="warning-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto space-y-5">
+    <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+      <div>
+        <h3 class="font-bold text-lg text-slate-900">Surat Peringatan (SP) Karyawan</h3>
+        <div id="sp-emp-label" class="text-xs text-slate-500 mt-0.5"></div>
+      </div>
+      <button onclick="closeModal('warning-modal')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+    </div>
+
+    <form id="warning-form" onsubmit="submitWarningLetter(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50 p-4 rounded-xl border border-slate-200">
+      <input type="hidden" id="sp-emp-id" />
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Tingkat Surat Peringatan *</label>
+        <select id="sp-level" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white">
+          <option value="SP1">SP1 (Peringatan Pertama)</option>
+          <option value="SP2">SP2 (Peringatan Kedua)</option>
+          <option value="SP3">SP3 (Peringatan Ketiga / Terakhir)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal Terbit *</label>
+        <input id="sp-issued" type="date" required class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Berlaku Sampai</label>
+        <input id="sp-valid-until" type="date" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Alasan / Pelanggaran Pokok *</label>
+        <input id="sp-reason" type="text" required minlength="3" placeholder="Mis. Alpha berulang / SOP K3" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white" />
+      </div>
+      <div class="sm:col-span-2">
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Uraian &amp; Tindak Lanjut Perbaikan</label>
+        <textarea id="sp-desc" rows="2" placeholder="Detail kejadian dan target perbaikan kinerja/kedisiplinan..." class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"></textarea>
+      </div>
+      <div class="sm:col-span-2 flex justify-end">
+        <button type="submit" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-semibold">Terbitkan Surat Peringatan</button>
+      </div>
+    </form>
+
+    <div>
+      <div class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Riwayat Surat Peringatan</div>
+      <div id="sp-history-list" class="space-y-2 text-xs"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Modal Tambah/Edit Karyawan -->
 <div id="employee-modal" class="hidden fixed inset-0 z-40 bg-slate-900/50 flex items-center justify-center p-4">
   <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
@@ -197,6 +246,7 @@ async function loadEmployees() {
       <td class="p-3">${statusBadge(e.status)}</td>
       <td class="p-3 text-right whitespace-nowrap space-x-1">
         <button onclick="openEmployeeModal(${e.id})" class="px-2.5 py-1 text-xs rounded border border-blue-300 text-blue-700 hover:bg-blue-50">Edit</button>
+        <button onclick="openWarningModal(${e.id}, '${esc(e.employee_code)}', '${esc(e.full_name)}')" class="px-2.5 py-1 text-xs rounded border border-amber-300 text-amber-800 hover:bg-amber-50">SP</button>
         ${e.status !== 'NONAKTIF' ? `<button onclick="deactivateEmp(${e.id}, '${esc(e.full_name)}')" class="px-2.5 py-1 text-xs rounded border border-rose-300 text-rose-700 hover:bg-rose-50">Nonaktifkan</button>` : ''}
       </td>
     </tr>
@@ -281,6 +331,94 @@ async function deactivateEmp(id, name) {
     await apiFetch(`/api/v1/employees/${id}?resign_date=${encodeURIComponent(resign.trim())}`, { method: "DELETE" });
     showToast(`${name} dinonaktifkan per ${resign.trim()} (gaji bulan itu diprorata)`);
     await loadEmployees();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function openWarningModal(empId, empCode, empName) {
+  document.getElementById("sp-emp-id").value = empId;
+  document.getElementById("sp-emp-label").textContent = `${empCode} · ${empName}`;
+  const today = new Date().toISOString().slice(0, 10);
+  document.getElementById("sp-issued").value = today;
+  const sixMonths = new Date();
+  sixMonths.setMonth(sixMonths.getMonth() + 6);
+  document.getElementById("sp-valid-until").value = sixMonths.toISOString().slice(0, 10);
+  document.getElementById("sp-level").value = "SP1";
+  document.getElementById("sp-reason").value = "";
+  document.getElementById("sp-desc").value = "";
+  openModal("warning-modal");
+  await loadEmployeeWarnings(empId);
+}
+
+async function loadEmployeeWarnings(empId) {
+  const box = document.getElementById("sp-history-list");
+  box.innerHTML = `<div class="text-slate-400">Memuat riwayat SP...</div>`;
+  try {
+    const items = await apiFetch(`/api/v1/warnings?employee_id=${empId}`);
+    if (!items.length) {
+      box.innerHTML = `<div class="p-4 rounded-lg border border-dashed border-slate-200 text-slate-400 text-center">Belum ada Surat Peringatan untuk karyawan ini.</div>`;
+      return;
+    }
+    box.innerHTML = items.map(w => {
+      const badgeCls = w.status === "AKTIF" ? "badge-red" : w.status === "SELESAI" ? "badge-green" : "badge-slate";
+      const spCls = w.sp_level === "SP3" ? "badge-red" : w.sp_level === "SP2" ? "badge-amber" : "badge-blue";
+      return `
+        <div class="p-3 rounded-lg border border-slate-200 bg-white flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1 min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono font-bold text-slate-800">${esc(w.letter_number)}</span>
+              <span class="badge ${spCls}">${esc(w.sp_level)}</span>
+              <span class="badge ${badgeCls}">${esc(w.status)}</span>
+              <span class="text-slate-400">Terbit ${esc(w.issued_date)}${w.valid_until ? ` · s/d ${esc(w.valid_until)}` : ""}</span>
+            </div>
+            <div class="font-semibold text-slate-800">${esc(w.reason)}</div>
+            ${w.description ? `<div class="text-slate-600">${esc(w.description)}</div>` : ""}
+            <div class="text-[11px] text-slate-400">Diterbitkan oleh ${esc(w.issued_by || "HR")}${w.acknowledged_at ? ` · Dikonfirmasi karyawan ${esc(w.acknowledged_at)}` : " · Belum dikonfirmasi karyawan"}</div>
+          </div>
+          <div class="flex items-center gap-1">
+            ${w.status === "AKTIF" ? `
+              <button type="button" onclick="updateWarningStatus(${w.id}, 'SELESAI', ${empId})" class="px-2 py-1 rounded border border-emerald-300 text-emerald-700 hover:bg-emerald-50">Selesai</button>
+              <button type="button" onclick="updateWarningStatus(${w.id}, 'DICABUT', ${empId})" class="px-2 py-1 rounded border border-slate-300 text-slate-600 hover:bg-slate-50">Cabut</button>
+            ` : `
+              <button type="button" onclick="updateWarningStatus(${w.id}, 'AKTIF', ${empId})" class="px-2 py-1 rounded border border-amber-300 text-amber-700 hover:bg-amber-50">Aktifkan</button>
+            `}
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    box.innerHTML = `<div class="text-rose-600">${esc(err.message)}</div>`;
+  }
+}
+
+async function submitWarningLetter(ev) {
+  ev.preventDefault();
+  const empId = Number(document.getElementById("sp-emp-id").value);
+  const payload = {
+    employee_id: empId,
+    sp_level: document.getElementById("sp-level").value,
+    issued_date: document.getElementById("sp-issued").value,
+    valid_until: document.getElementById("sp-valid-until").value,
+    reason: document.getElementById("sp-reason").value.trim(),
+    description: document.getElementById("sp-desc").value.trim(),
+  };
+  try {
+    const res = await apiFetch("/api/v1/warnings", { method: "POST", body: JSON.stringify(payload) });
+    showToast(`Surat Peringatan ${res.letter_number} (${res.sp_level}) diterbitkan`);
+    document.getElementById("sp-reason").value = "";
+    document.getElementById("sp-desc").value = "";
+    await loadEmployeeWarnings(empId);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function updateWarningStatus(warningId, statusVal, empId) {
+  try {
+    await apiFetch(`/api/v1/warnings/${warningId}`, { method: "PATCH", body: JSON.stringify({ status: statusVal }) });
+    showToast(`Status Surat Peringatan diubah menjadi ${statusVal}`);
+    await loadEmployeeWarnings(empId);
   } catch (err) {
     showToast(err.message, "error");
   }

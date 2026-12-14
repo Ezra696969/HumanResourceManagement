@@ -8,7 +8,7 @@
     Halaman ini hanya tersedia untuk: <b>{{ required_role_labels | join(', ') }}</b>.
   </p>
   <div class="pt-2">
-    <a href="/"
+    <a href="{{ '/portal' if current_user and current_user.role == 'EMPLOYEE' else '/' }}"
        class="inline-block px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg">
       Kembali ke Halaman Utama Peran Anda
     </a>

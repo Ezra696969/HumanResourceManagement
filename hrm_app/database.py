@@ -277,6 +277,21 @@ CREATE TABLE IF NOT EXISTS integration_logs (
     success INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS warning_letters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    letter_number TEXT NOT NULL UNIQUE,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    sp_level TEXT NOT NULL DEFAULT 'SP1',
+    issued_date TEXT NOT NULL,
+    valid_until TEXT DEFAULT '',
+    reason TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'AKTIF',
+    issued_by TEXT DEFAULT '',
+    acknowledged_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS idempotency_records (
     idempotency_key TEXT PRIMARY KEY,
     endpoint TEXT NOT NULL,
