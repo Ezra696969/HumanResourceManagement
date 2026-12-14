@@ -5,6 +5,7 @@ import secrets
 import time
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -207,6 +208,10 @@ def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
         ).fetchone()
     if not row or not verify_secret(password, row["password_hash"]):
         return None
+    return _session_user(row)
+
+
+def _session_user(row: Any) -> dict[str, Any]:
     role = row["role"] if row["role"] in VALID_ROLES else "HR_MANAGER"
     return {
         "username": row["username"],
@@ -215,6 +220,37 @@ def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
         "role_label": ROLE_LABELS.get(role, role),
         "employee_code": row["employee_code"],
     }
+
+
+def is_local_request(request: Request) -> bool:
+    """True hanya bila browser berjalan di komputer yang sama dengan server HRM.
+
+    Permintaan lewat ngrok, Railway, atau proxy lain selalu membawa header penerus atau nama host
+    luar, jadi tidak dianggap lokal walaupun masuk dari 127.0.0.1.
+    """
+    local_hosts = ("localhost", "127.0.0.1", "::1")
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1") or request.url.hostname not in local_hosts:
+        return False
+    if any(h in request.headers for h in ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded")):
+        return False
+    origin = request.headers.get("origin")
+    return origin is None or urlparse(origin).hostname in local_hosts
+
+
+def demo_user_for_role(role: str) -> dict[str, Any] | None:
+    """Akun pertama dengan peran tersebut, untuk tombol masuk cepat di komputer server."""
+    if role not in VALID_ROLES:
+        return None
+    with db_session() as conn:
+        row = conn.execute(
+            """
+            SELECT username, display_name, role, COALESCE(employee_code, '') AS employee_code
+            FROM users WHERE role = ? ORDER BY rowid LIMIT 1
+            """,
+            (role,),
+        ).fetchone()
+    return _session_user(row) if row else None
 
 
 def require_roles(*allowed_roles: str):
