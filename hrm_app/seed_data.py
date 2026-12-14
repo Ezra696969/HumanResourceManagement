@@ -249,6 +249,11 @@ def seed_database(
                     (cid, hash_secret(csec), pname, scopes, now),
                 )
 
+        conn.execute(
+            "UPDATE api_clients SET allowed_scopes = 'read,write' "
+            "WHERE client_id = 'kel7_crm' AND allowed_scopes = 'read'"
+        )
+
         _apply_env_base_url_overrides(conn)
 
     return {"seeded": not bool(existing_profile), "theme_key": "manufaktur", "company_name": COMPANY_PROFILE["company_name"]}
