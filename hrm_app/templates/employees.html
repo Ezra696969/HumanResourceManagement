@@ -166,7 +166,7 @@ async function loadEmployees() {
     <tr class="hover:bg-slate-50">
       <td class="p-3 font-mono font-semibold text-slate-700">${esc(e.employee_code)}</td>
       <td class="p-3">
-        <div class="font-semibold text-slate-900">${esc(e.full_name)}</div>
+        <a href="/employees/${e.id}/report" target="_blank" rel="noopener" class="emp-report-link" title="Buka laporan kinerja bulanan">${esc(e.full_name)}</a>
         <div class="text-xs text-slate-500">${esc(e.email)}</div>
       </td>
       <td class="p-3">

@@ -8,6 +8,7 @@ from fastapi import Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from mocks.common_mock import call_hrm_endpoint, create_mock_app, get_root_prefix, render_rough_html
+from mocks.state_store import persist_state
 
 app, auth_dep = create_mock_app(
     service_name="Sistem CRM (Mock Kel. 7)",
@@ -22,6 +23,7 @@ SALES_COMMISSIONS: list[dict[str, Any]] = [
     {"periode": "2026-11", "kode_karyawan": "EMP-006", "nama": "OEM & Distributor Account Executive", "jumlah_deal": 2, "total_komisi": 1750000},
 ]
 LAST_HRM_SYNC: dict[str, Any] = {"ok": None, "items": [], "message": "Belum tarik data dari HRM"}
+persist_state(app, "crm", {"komisi": SALES_COMMISSIONS, "tarikan_hrm": LAST_HRM_SYNC})
 
 
 @app.get("/v1/sales/komisi")

@@ -312,7 +312,7 @@ async function loadBonus() {
   const msgs = [];
   if (data.kpi_unscored_count) msgs.push(`<b>${data.kpi_unscored_count} karyawan belum dinilai KPI</b> — bonus KPI mereka Rp 0 sampai dinilai atasan.`);
   if ((data.kpi_followup_missing || []).length) {
-    msgs.push(`<b>KPI di bawah ${bonusState.minScore} belum diberi tindak lanjut:</b> ${data.kpi_followup_missing.map(esc).join(", ")}. Isi dulu sebelum diajukan ke Keuangan.`);
+    msgs.push(`<b>KPI di bawah ${bonusState.minScore} belum diberi tindak lanjut:</b> ${data.kpi_followup_missing.map(esc).join(", ")}. Klik "Langkah disipliner" di baris karyawannya dan isi dulu sebelum diajukan ke Keuangan.`);
   }
   alertEl.innerHTML = msgs.map(m => `<div>${m}</div>`).join("");
   alertEl.classList.toggle("hidden", !msgs.length);
@@ -325,7 +325,7 @@ const BONUS_GROUPS = [
   { key: "sales", label: "Sales (CRM)", extra: "Jumlah Deal", target: "Bonus Target CRM" },
   { key: "office", label: "Kantor (Indirect)", extra: null, target: null },
 ];
-const bonusState = { items: [], tab: "ops", minScore: 70 };
+const bonusState = { items: [], tab: "ops", minScore: 70, openFu: new Set() };
 const FOLLOWUP_PRESETS = ["Coaching mingguan dengan atasan", "Pelatihan ulang SOP", "Surat peringatan (SP1)", "Dievaluasi ulang bulan depan"];
 
 function bonusGroupOf(it) {
@@ -363,7 +363,7 @@ function renderBonusTable() {
   document.getElementById("bon-thead").innerHTML = `
     <tr>
       <th>Karyawan</th>
-      <th class="text-center">KPI</th>
+      <th>KPI</th>
       ${group.extra ? `<th class="text-right">${group.extra}</th>` : ""}
       <th class="text-right">Bonus KPI</th>
       ${hasTarget ? `<th class="text-right">${group.target}</th>` : ""}
@@ -407,15 +407,16 @@ function renderBonusTable() {
     return `
     <tr title="${esc(it.note || "")}">
       <td>
-        <div class="bon-name">${esc(it.full_name)}</div>
+        <a href="/employees/${it.employee_id}/report?period=${encodeURIComponent(document.getElementById("bon-period").value)}" target="_blank" rel="noopener" class="bon-name emp-report-link" title="Buka laporan kinerja bulanan">${esc(it.full_name)}</a>
         <div class="bon-meta"><i style="background:${cat.color}"></i>${cat.label} · ${esc(it.cost_center || "-")}</div>
       </td>
-      <td class="text-center">
+      <td>
         <div class="bon-kpi">
           <input id="kpi-input-${it.id}" type="number" min="0" max="100" value="${score || ""}" placeholder="–"
             onchange="saveItemKpi(${it.id})" onkeydown="if(event.key==='Enter'){this.blur();}"
             aria-label="Nilai KPI ${esc(it.full_name)}" title="${score ? `${it.kpi_rate_pct}% × gaji pokok ${formatRupiah(it.base_salary)}` : "Belum dinilai"}" />
           ${gradeBadge(it.kpi_grade)}
+          ${needsFu ? `<button type="button" id="fu-btn-${it.id}" class="bon-discipline" aria-expanded="${bonusState.openFu.has(it.id)}" aria-controls="fu-row-${it.id}" title="KPI di bawah ${bonusState.minScore}, klik untuk mengisi tindak lanjut" onclick="toggleFollowup(${it.id})">Langkah disipliner</button>` : ""}
         </div>
       </td>
       ${extraCell(it)}
@@ -458,6 +459,16 @@ async function generateBonusBatch() {
   }
 }
 
+// Kotak tindak lanjut tersembunyi; dibuka/ditutup lewat tombol "Langkah disipliner" di kolom KPI.
+function toggleFollowup(itemId) {
+  const row = document.getElementById(`fu-row-${itemId}`);
+  row.hidden = !row.hidden;
+  document.getElementById(`fu-btn-${itemId}`).setAttribute("aria-expanded", String(!row.hidden));
+  if (row.hidden) { bonusState.openFu.delete(itemId); return; }
+  bonusState.openFu.add(itemId);
+  document.getElementById(`fu-input-${itemId}`).focus();
+}
+
 // Baris tambahan di bawah karyawan dengan KPI di bawah minimal: rencana tindak lanjut wajib diisi.
 function followupRow(it, cols) {
   const saved = String(it.kpi_followup_note || "").trim();
@@ -465,7 +476,7 @@ function followupRow(it, cols) {
     `<button type="button" class="bon-fu-chip" onclick="document.getElementById('fu-input-${it.id}').value='${esc(p)}'">${esc(p)}</button>`
   ).join("");
   return `
-    <tr class="bon-fu-row${saved ? " is-saved" : ""}">
+    <tr id="fu-row-${it.id}" class="bon-fu-row${saved ? " is-saved" : ""}"${bonusState.openFu.has(it.id) ? "" : " hidden"}>
       <td colspan="${cols}">
         <div class="bon-fu">
           <div class="bon-fu-label">KPI ${it.kpi_score} di bawah ${bonusState.minScore} — tindak lanjut</div>
@@ -491,13 +502,11 @@ async function saveItemKpi(itemId) {
       body: JSON.stringify({ kpi_score: score }),
     });
     if (score > 0 && score < (run.kpi_min_score || 70)) {
-      showToast(`Nilai KPI disimpan. Karena di bawah ${run.kpi_min_score || 70}, isi rencana tindak lanjutnya.`, "info");
+      showToast(`Nilai KPI disimpan. Karena di bawah ${run.kpi_min_score || 70}, klik "Langkah disipliner" untuk mengisi tindak lanjutnya.`, "info");
     } else {
       showToast("Nilai KPI disimpan. Ajukan ulang ke Keuangan sebelum dimasukkan ke gaji.");
     }
     await loadBonus();
-    const fu = document.getElementById(`fu-input-${itemId}`);
-    if (fu && !fu.value) fu.focus();
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -514,6 +523,7 @@ async function saveFollowup(itemId) {
       body: JSON.stringify({ kpi_score: Number(it?.kpi_score || 0), followup_note: note }),
     });
     showToast("Tindak lanjut disimpan.");
+    bonusState.openFu.delete(itemId);
     await loadBonus();
   } catch (err) {
     showToast(err.message, "error");

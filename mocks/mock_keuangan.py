@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from mocks.common_mock import call_hrm_endpoint, create_mock_app, get_root_prefix, render_rough_html
+from mocks.state_store import persist_state
 
 app, auth_dep = create_mock_app(
     service_name="Sistem Keuangan (Mock Kel. 2)",
@@ -48,6 +49,13 @@ def reset_mock_state() -> None:
 
 
 reset_mock_state()
+persist_state(app, "keuangan", {
+    "payroll": PAYROLL_DISBURSEMENTS,
+    "reservasi": BUDGET_REQUESTS,
+    "anggaran": COST_CENTER_BUDGETS,
+    "idempotensi": IDEMPOTENCY_STORE,
+    "mode": AUTO_APPROVE_BUDGET,
+})
 
 
 def _req_id(request: Request) -> str:

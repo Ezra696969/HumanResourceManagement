@@ -57,6 +57,10 @@ Data yang berasal dari sistem mitra **tidak dipalsukan**:
    Selesai.
    ```
 
+Data HRM tersimpan di `data/hrm_kel12.db`, data simulator di `data/simulator_*.json`, jadi keduanya tetap ada setelah
+server dinyalakan ulang. Untuk mengembalikan simulator ke data awal, matikan simulator, hapus `data/simulator_*.json`,
+lalu nyalakan lagi.
+
 Urutan pengisian di skrip: karyawan → cuti → absensi November → permintaan SDM & pelamar →
 hitung bonus + isi nilai KPI → hitung payroll.
 

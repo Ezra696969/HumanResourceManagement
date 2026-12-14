@@ -1,8 +1,9 @@
 """Router halaman Web UI untuk Sistem HRM Kelompok 12."""
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -10,6 +11,7 @@ from hrm_app.auth import (SESSION_COOKIE, SESSION_TTL_SECONDS, authenticate_user
                           close_session, create_session, session_for)
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
+from hrm_app.services.report_service import build_employee_report
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -84,6 +86,18 @@ def page_dashboard(request: Request):
 @web_router.get("/employees", response_class=HTMLResponse)
 def page_employees(request: Request):
     return templates.TemplateResponse(request, "employees.html", _base_context(request, "employees", "Karyawan & Organisasi"))
+
+
+@web_router.get("/employees/{employee_id}/report", response_class=HTMLResponse)
+def page_employee_report(request: Request, employee_id: int, period: str = DEFAULT_PERIOD):
+    """Laporan kinerja bulanan satu karyawan, siap dicetak atau disimpan sebagai PDF."""
+    if not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", period):
+        raise HTTPException(status_code=400, detail="Periode harus berformat YYYY-MM.")
+    report = build_employee_report(employee_id, period)
+    if not report:
+        raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
+    context = _base_context(request, "employees", "Laporan Kinerja Bulanan")
+    return templates.TemplateResponse(request, "employee_report.html", {**context, "r": report})
 
 
 @web_router.get("/attendance", response_class=HTMLResponse)
