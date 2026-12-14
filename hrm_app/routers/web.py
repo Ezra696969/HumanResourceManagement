@@ -66,10 +66,7 @@ def _check_page_role(request: Request, *allowed_roles: str):
 def page_login(request: Request, next: str = "/"):
     user = session_for(request)
     if user:
-        target = _safe_next(next)
-        if user.get("role") == "EMPLOYEE" and target == "/":
-            target = "/ess"
-        return RedirectResponse(url=target, status_code=303)
+        return RedirectResponse(url=_safe_next(next), status_code=303)
     return _login_page(request, next)
 
 
@@ -82,10 +79,7 @@ def _login_page(request: Request, next: str, error: str | None = None, status_co
 
 
 def _start_session(user: dict, next: str) -> RedirectResponse:
-    target = _safe_next(next)
-    if user.get("role") == "EMPLOYEE" and target == "/":
-        target = "/ess"
-    response = RedirectResponse(url=target, status_code=303)
+    response = RedirectResponse(url=_safe_next(next), status_code=303)
     response.set_cookie(SESSION_COOKIE, create_session(user), httponly=True,
                         samesite="lax", max_age=SESSION_TTL_SECONDS)
     return response
@@ -122,9 +116,6 @@ def logout(request: Request):
 
 @web_router.get("/", response_class=HTMLResponse)
 def page_dashboard(request: Request):
-    user = session_for(request)
-    if user and user.get("role") == "EMPLOYEE":
-        return RedirectResponse(url="/ess", status_code=303)
     denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
     if denied:
         return denied
@@ -142,7 +133,6 @@ def page_employees(request: Request):
 @web_router.get("/employees/{employee_id}/report", response_class=HTMLResponse)
 def page_employee_report(request: Request, employee_id: int, period: str = DEFAULT_PERIOD):
     """Laporan kinerja bulanan satu karyawan, siap dicetak atau disimpan sebagai PDF."""
-    # Berisi catatan disipliner dan komisi, jadi akun karyawan (ESS) tidak boleh membukanya.
     denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
     if denied:
         return denied
@@ -195,11 +185,3 @@ def page_integration(request: Request):
     if denied:
         return denied
     return templates.TemplateResponse(request, "integration.html", _base_context(request, "integration", "Integration Hub & Audit Log"))
-
-
-@web_router.get("/ess", response_class=HTMLResponse)
-def page_ess(request: Request):
-    denied = _check_page_role(request, "EMPLOYEE", "HR_MANAGER")
-    if denied:
-        return denied
-    return templates.TemplateResponse(request, "ess.html", _base_context(request, "ess", "Portal Karyawan (ESS)"))

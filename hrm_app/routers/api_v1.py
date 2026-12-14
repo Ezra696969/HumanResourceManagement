@@ -14,7 +14,6 @@ from hrm_app.auth import (
     record_integration_log,
     require_roles,
     require_scope,
-    resolve_ess_employee,
 )
 from hrm_app.config import DEFAULT_PERIOD
 from hrm_app.database import db_session
@@ -27,7 +26,6 @@ from hrm_app.schemas import (
     BonusKpiUpdateRequest,
     EmployeeCreate,
     EmployeeUpdate,
-    EssLeaveCreate,
     InboundClientCreate,
     LeaveCreate,
     LeaveDecision,
@@ -700,11 +698,11 @@ def external_logs_summary(
 # ==============================================================================
 
 @router.get("/api/v1/auth/me", tags=["Internal HRM - System"])
-def get_current_user_info(user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "HR_ADMIN", "EMPLOYEE"))) -> dict[str, Any]:
+def get_current_user_info(user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "HR_ADMIN"))) -> dict[str, Any]:
     return user
 
 
-@router.get("/api/v1/system/profile", tags=["Internal HRM - System"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN", "EMPLOYEE"))])
+@router.get("/api/v1/system/profile", tags=["Internal HRM - System"], dependencies=[Depends(require_roles("HR_MANAGER", "HR_ADMIN"))])
 def get_system_profile() -> dict[str, Any]:
     with db_session() as conn:
         prof = dict(conn.execute("SELECT * FROM company_profile WHERE id = 1").fetchone())
@@ -1384,19 +1382,11 @@ def get_all_payroll_runs() -> list[dict[str, Any]]:
     return list_payroll_runs()
 
 
-@router.get("/api/v1/payroll/payslip/{item_id}", tags=["Internal HRM - Payroll"])
-def get_payslip(
-    item_id: int,
-    user: dict[str, Any] = Depends(require_roles("HR_MANAGER", "EMPLOYEE")),
-) -> dict[str, Any]:
+@router.get("/api/v1/payroll/payslip/{item_id}", tags=["Internal HRM - Payroll"], dependencies=[Depends(require_roles("HR_MANAGER"))])
+def get_payslip(item_id: int) -> dict[str, Any]:
     item = get_payslip_item(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Slip gaji tidak ditemukan")
-    if user.get("role") == "EMPLOYEE":
-        with db_session() as conn:
-            ess_emp = resolve_ess_employee(conn, user)
-        if not ess_emp or int(item["employee_id"]) != int(ess_emp["id"]):
-            raise HTTPException(status_code=403, detail="Karyawan hanya dapat membuka slip gaji miliknya sendiri.")
     # Slip diterbitkan per karyawan: cukup baris karyawan ini yang PAID, tidak menunggu satu batch.
     if item.get("payment_status") != "PAID":
         raise HTTPException(
@@ -1450,88 +1440,6 @@ def api_sync_payroll_finance_status(period: str) -> dict[str, Any]:
         code = res["status_code"] if res["status_code"] in (400, 404, 409, 422) else 502
         raise HTTPException(status_code=code, detail=res.get("error") or res)
     return res
-
-
-# ==============================================================================
-# PORTAL KARYAWAN (EMPLOYEE SELF-SERVICE / ESS)
-# ==============================================================================
-
-@router.get("/api/v1/ess/profile", tags=["Internal HRM - ESS Karyawan"])
-def get_ess_profile(user: dict[str, Any] = Depends(require_roles("EMPLOYEE", "HR_MANAGER"))) -> dict[str, Any]:
-    with db_session() as conn:
-        emp = resolve_ess_employee(conn, user)
-        if not emp:
-            return {
-                "user": user,
-                "employee": None,
-                "attendance": [],
-                "leaves": [],
-                "bonus_items": [],
-                "payroll_items": [],
-            }
-        emp_id = int(emp["id"])
-        attendance = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT * FROM attendance_logs WHERE employee_id = ? ORDER BY work_date DESC LIMIT 31",
-                (emp_id,),
-            ).fetchall()
-        ]
-        leaves = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT * FROM leave_requests WHERE employee_id = ? ORDER BY id DESC LIMIT 20",
-                (emp_id,),
-            ).fetchall()
-        ]
-        bonus_items = [
-            dict(r)
-            for r in conn.execute(
-                """
-                SELECT bi.*, br.period, br.batch_code, br.status AS batch_status
-                FROM bonus_items bi
-                JOIN bonus_runs br ON br.id = bi.bonus_run_id
-                WHERE bi.employee_id = ?
-                ORDER BY br.period DESC
-                """,
-                (emp_id,),
-            ).fetchall()
-        ]
-        payroll_items = [
-            dict(r)
-            for r in conn.execute(
-                """
-                SELECT pi.*, pr.period, pr.batch_code, pr.status AS batch_status, pr.finance_batch_ref
-                FROM payroll_items pi
-                JOIN payroll_runs pr ON pr.id = pi.payroll_run_id
-                WHERE pi.employee_id = ?
-                ORDER BY pr.period DESC
-                """,
-                (emp_id,),
-            ).fetchall()
-        ]
-    return {
-        "user": user,
-        "employee": emp,
-        "attendance": attendance,
-        "leaves": leaves,
-        "bonus_items": bonus_items,
-        "payroll_items": payroll_items,
-    }
-
-
-@router.post("/api/v1/ess/leaves", status_code=201, tags=["Internal HRM - ESS Karyawan"])
-def create_ess_leave(
-    payload: EssLeaveCreate,
-    user: dict[str, Any] = Depends(require_roles("EMPLOYEE", "HR_MANAGER")),
-) -> dict[str, Any]:
-    with db_session() as conn:
-        emp = resolve_ess_employee(conn, user)
-    if not emp:
-        raise HTTPException(status_code=404, detail="Belum ada profil karyawan yang terhubung dengan akun Anda.")
-    return _create_leave_request_for_employee(
-        int(emp["id"]), payload.leave_type, payload.start_date, payload.end_date, payload.reason,
-    )
 
 
 # ==============================================================================

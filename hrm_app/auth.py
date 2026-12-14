@@ -205,13 +205,12 @@ def require_scope(required: str):
 
 
 # ---------------------------------------------------------------------------
-# Login UI & RBAC 3 Peran (HR_MANAGER, HR_ADMIN, EMPLOYEE)
+# Login UI & RBAC 2 Peran (HR_MANAGER, HR_ADMIN)
 # ---------------------------------------------------------------------------
-VALID_ROLES = ("HR_MANAGER", "HR_ADMIN", "EMPLOYEE")
+VALID_ROLES = ("HR_MANAGER", "HR_ADMIN")
 ROLE_LABELS = {
     "HR_MANAGER": "HR Manager",
     "HR_ADMIN": "HR Admin",
-    "EMPLOYEE": "Karyawan (ESS)",
 }
 
 
@@ -232,8 +231,10 @@ def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
     return _session_user(row)
 
 
-def _session_user(row: Any) -> dict[str, Any]:
-    role = row["role"] if row["role"] in VALID_ROLES else "HR_MANAGER"
+def _session_user(row: Any) -> dict[str, Any] | None:
+    role = row["role"] if row["role"] else "HR_MANAGER"
+    if role not in VALID_ROLES:
+        return None
     return {
         "username": row["username"],
         "display_name": row["display_name"] or row["username"],
@@ -296,33 +297,6 @@ def require_roles(*allowed_roles: str):
         return user
 
     return _check
-
-
-def resolve_ess_employee(conn, user: dict[str, Any]) -> dict[str, Any] | None:
-    """Mencari profil karyawan milik akun EMPLOYEE (berdasarkan employee_code atau karyawan aktif pertama)."""
-    ecode = str(user.get("employee_code") or "").strip()
-    row = None
-    if ecode:
-        row = conn.execute(
-            """
-            SELECT e.*, d.code AS department_code, d.name AS department_name, d.cost_center
-            FROM employees e
-            JOIN departments d ON d.id = e.department_id
-            WHERE e.employee_code = ?
-            """,
-            (ecode,),
-        ).fetchone()
-    if not row:
-        row = conn.execute(
-            """
-            SELECT e.*, d.code AS department_code, d.name AS department_name, d.cost_center
-            FROM employees e
-            JOIN departments d ON d.id = e.department_id
-            ORDER BY CASE WHEN e.status != 'NONAKTIF' THEN 0 ELSE 1 END, e.id
-            LIMIT 1
-            """
-        ).fetchone()
-    return dict(row) if row else None
 
 
 def create_session(user: dict[str, Any]) -> str:

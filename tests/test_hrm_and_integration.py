@@ -143,7 +143,7 @@ def test_clean_startup_has_zero_synthetic_data_and_no_theme_switch(tmp_path, mon
 
 def test_all_web_pages_render_200(hrm_client: TestClient):
     emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-    for route in ("/", "/employees", "/attendance", "/recruitment", "/bonus", "/payroll", "/integration", "/ess"):
+    for route in ("/", "/employees", "/attendance", "/recruitment", "/bonus", "/payroll", "/integration"):
         resp = hrm_client.get(route)
         assert resp.status_code == 200, f"Gagal merender {route}"
         assert "pg-sidebar" in resp.text
@@ -212,13 +212,13 @@ def test_employee_monthly_report_follows_role(hrm_client: TestClient):
     emp_id = emps["EMP-003"]["id"]
     assert hrm_client.get("/employees/99999/report").status_code == 404
     assert hrm_client.get(f"/employees/{emp_id}/report?period=2026-13").status_code == 400
-    # HR Admin boleh membuka laporan; akun karyawan tidak, termasuk laporan orang lain.
-    for username, password, expected in (("hrstaff", "hrstaff123", 200), ("karyawan", "karyawan123", 403)):
-        hrm_client.get("/logout")
-        hrm_client.post("/login", data={"username": username, "password": password})
-        resp = hrm_client.get(f"/employees/{emp_id}/report")
-        assert resp.status_code == expected, username
-        assert ("Catatan atasan" in resp.text) == (expected == 200)
+    # HR Admin boleh membuka laporan; akun karyawan lama sudah dihapus dan tidak bisa login.
+    hrm_client.get("/logout")
+    assert hrm_client.post("/login", data={"username": "karyawan", "password": "karyawan123"}).status_code == 401
+    hrm_client.post("/login", data={"username": "hrstaff", "password": "hrstaff123"})
+    resp = hrm_client.get(f"/employees/{emp_id}/report")
+    assert resp.status_code == 200
+    assert "Catatan atasan" in resp.text
 
     hrm_client.get("/logout")
     resp = hrm_client.get(f"/employees/{emp_id}/report", follow_redirects=False)
@@ -1081,13 +1081,14 @@ def test_quick_login_only_works_on_server_computer(hrm_client: TestClient):
     def visitor(base_url="http://localhost:5000", client=("127.0.0.1", 50000)) -> TestClient:
         return TestClient(hrm_client.app, base_url=base_url, client=client, follow_redirects=False)
 
-    for role, target in (("HR_MANAGER", "/"), ("HR_ADMIN", "/"), ("EMPLOYEE", "/ess")):
+    for role, target in (("HR_MANAGER", "/"), ("HR_ADMIN", "/")):
         local = visitor()
         assert "Masuk sekali klik" in local.get("/login").text
         resp = local.post("/login/cepat", data={"role": role}, headers={"Origin": "http://localhost:5000"})
         assert (resp.status_code, resp.headers["location"]) == (303, target)
         assert local.get("/api/v1/auth/me").json()["role"] == role
     assert visitor().post("/login/cepat", data={"role": "SUPER"}).status_code == 400
+    assert visitor().post("/login/cepat", data={"role": "EMPLOYEE"}).status_code == 400
 
     ngrok = "https://contoh.ngrok-free.dev"
     outside = (
@@ -1624,12 +1625,11 @@ def test_pph21_ter_pp58_and_full_bpjs_calculation(hrm_client: TestClient):
         s_fin.should_exit = True
 
 
-def test_rbac_segregation_of_duties_and_ess_portal(tmp_path, monkeypatch):
-    """Memastikan RBAC 3 peran (HR_MANAGER, HR_ADMIN, EMPLOYEE) menegakkan pemisahan wewenang & portal ESS."""
+def test_rbac_two_roles_segregation_of_duties(tmp_path, monkeypatch):
+    """Memastikan RBAC 2 peran (HR_MANAGER & HR_ADMIN) menegakkan pemisahan wewenang dan role EMPLOYEE dihapus."""
     test_db = tmp_path / "rbac.db"
     monkeypatch.setattr(cfg, "HRM_DB_PATH", test_db)
     monkeypatch.setattr(db_mod, "HRM_DB_PATH", test_db)
-    ACTIVE_TOKENS.clear()
     seed_database(force_reset=True, preserve_partners=False, db_path=test_db)
     _seed_test_manufacturing_records(test_db)
     app = create_app()
@@ -1637,12 +1637,11 @@ def test_rbac_segregation_of_duties_and_ess_portal(tmp_path, monkeypatch):
     with (
         TestClient(app) as mgr,
         TestClient(app) as staff,
-        TestClient(app) as emp,
+        TestClient(app) as anon,
     ):
         assert mgr.post("/login", data={"username": "admin", "password": "hrm12345"}).status_code == 200
         assert staff.post("/login", data={"username": "hrstaff", "password": "hrstaff123"}).status_code == 200
-        emp_login = emp.post("/login", data={"username": "karyawan", "password": "karyawan123"}, follow_redirects=False)
-        assert emp_login.status_code == 303 and emp_login.headers["location"] == "/ess"
+        assert anon.post("/login", data={"username": "karyawan", "password": "karyawan123"}).status_code == 401
 
         # 1. HR_ADMIN boleh operasional harian, tetapi DIBLOKIR (403) untuk approval cuti, bonus, payroll & integration
         assert staff.get("/api/v1/employees").status_code == 200
@@ -1654,27 +1653,21 @@ def test_rbac_segregation_of_duties_and_ess_portal(tmp_path, monkeypatch):
         assert staff.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False}).status_code == 403
         assert staff.get("/api/v1/integration/partners").status_code == 403
 
-        # Karyawan EMP-001 mengajukan cuti lewat portal ESS, HR_ADMIN tidak boleh approve, hanya HR_MANAGER yang boleh
-        ess_prof = emp.get("/api/v1/ess/profile")
-        assert ess_prof.status_code == 200
-        assert ess_prof.json()["employee"]["employee_code"] == "EMP-001"
-        lv = emp.post("/api/v1/ess/leaves", json={
+        # Portal ESS dan endpoint ESS sudah dihapus (404 untuk user yang login)
+        assert mgr.get("/ess").status_code == 404
+        assert mgr.get("/api/v1/ess/profile").status_code == 404
+
+        # HR_ADMIN mengajukan cuti lewat API internal, tidak boleh approve sendiri, hanya HR_MANAGER yang boleh
+        emps = {e["employee_code"]: e for e in staff.get("/api/v1/employees").json()}
+        lv = staff.post("/api/v1/leaves", json={
+            "employee_id": emps["EMP-001"]["id"],
             "leave_type": "TAHUNAN", "start_date": "2026-11-23", "end_date": "2026-11-24", "reason": "Urusan keluarga",
         })
         assert lv.status_code == 201
         lv_id = lv.json()["id"]
         assert staff.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 403
-        assert emp.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 403
 
-        # 2. EMPLOYEE diblokir dari API & halaman internal HR, dan hanya boleh melihat slip gajinya sendiri
-        assert emp.get("/", follow_redirects=False).status_code == 303
-        assert emp.get("/ess").status_code == 200
-        assert emp.get("/employees").status_code == 403
-        assert emp.get("/api/v1/employees").status_code == 403
-        assert emp.get("/api/v1/payroll/2026-11").status_code == 403
-        assert emp.get("/api/v1/integration/partners").status_code == 403
-
-        # 3. HR_MANAGER menyetujui cuti, menghitung payroll, & Keuangan menandai PAID -> EMP-001 bisa buka slipnya sendiri
+        # 2. HR_MANAGER menyetujui cuti, menghitung payroll, & Keuangan menandai PAID -> slip gaji hanya untuk HR_MANAGER
         assert mgr.patch(f"/api/v1/leaves/{lv_id}", json={"status": "APPROVED"}).status_code == 200
         pg = mgr.post("/api/v1/payroll/generate", json={"period": "2026-11", "sync_external": False})
         assert pg.status_code == 200
@@ -1683,5 +1676,5 @@ def test_rbac_segregation_of_duties_and_ess_portal(tmp_path, monkeypatch):
             conn.execute("UPDATE payroll_runs SET status = 'PAID' WHERE period = '2026-11'")
             conn.execute("UPDATE payroll_items SET payment_status = 'PAID'")
 
-        assert emp.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 200
-        assert emp.get(f"/api/v1/payroll/payslip/{items['EMP-002']['id']}").status_code == 403
+        assert mgr.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 200
+        assert staff.get(f"/api/v1/payroll/payslip/{items['EMP-001']['id']}").status_code == 403

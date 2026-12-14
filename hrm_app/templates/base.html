@@ -28,7 +28,7 @@
       <button type="button" class="pg-hamburger" onclick="toggleSidebar()" title="Buka/tutup sidebar" aria-label="Buka atau tutup sidebar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
-      <a href="{{ '/ess' if current_user and current_user.role == 'EMPLOYEE' else '/' }}" class="pg-brand-link">
+      <a href="/" class="pg-brand-link">
         <span class="pg-logo-mark">{{ company_initials[:2] | upper }}</span>
         <div class="min-w-0">
           <div class="pg-brand-name">Panata HRM</div>
@@ -45,23 +45,19 @@
         <span>{{ company.industry_label }}</span>
       </div>
 
-      {% if not current_user or current_user.role != 'EMPLOYEE' %}
       <a href="/employees" class="pg-top-icon-btn" title="Cari Karyawan" aria-label="Cari Karyawan">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       </a>
-      {% endif %}
 
       <button type="button" id="dark-mode-toggle" role="switch" aria-checked="false" class="hr-theme-toggle" onclick="toggleDarkMode()" title="Mode Gelap / Terang" aria-label="Aktifkan Mode Gelap">
         <span class="hr-toggle-track" aria-hidden="true"><span class="hr-toggle-thumb"></span></span>
         <span class="hr-toggle-label">Dark Mode</span>
       </button>
 
-      {% if not current_user or current_user.role != 'EMPLOYEE' %}
       <a href="/#todo-section" class="pg-top-icon-btn" title="Lihat Perlu Tindakan" aria-label="Notifikasi Perlu Tindakan">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         <span class="pg-notif-dot" aria-hidden="true"></span>
       </a>
-      {% endif %}
 
       {% if current_user %}
       <div class="pg-user-wrap">
@@ -88,14 +84,6 @@
   <!-- Dark Charcoal Sidebar -->
   <aside class="pg-sidebar no-print" id="pg-sidebar" aria-label="Menu navigasi">
     {% set role = current_user.role if current_user else 'HR_MANAGER' %}
-    {% if role == 'EMPLOYEE' %}
-    <div class="pg-sidebar-section">Self-Service</div>
-    <a href="/ess" class="pg-nav-link {% if active_page == 'ess' %}is-active{% endif %}">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg>
-      <span>Portal Karyawan</span>
-      <span class="pg-nav-pill pg-pill-blue">ESS</span>
-    </a>
-    {% else %}
     <div class="pg-sidebar-section">Utama</div>
     <a href="/" class="pg-nav-link {% if active_page == 'dashboard' %}is-active{% endif %}">
       <svg viewBox="0 0 24 24"><path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
@@ -132,15 +120,10 @@
       <svg viewBox="0 0 24 24"><path d="M9 7V3M15 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>
       <span>Integration Hub</span>
     </a>
-    <a href="/ess" class="pg-nav-link {% if active_page == 'ess' %}is-active{% endif %}">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg>
-      <span>Pratinjau ESS</span>
-    </a>
     <a href="/docs" target="_blank" rel="noopener" class="pg-nav-link">
       <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
       <span>OpenAPI / Swagger</span>
     </a>
-    {% endif %}
     {% endif %}
 
     <div class="pg-sidebar-foot">

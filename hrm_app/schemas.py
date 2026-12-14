@@ -90,13 +90,6 @@ class LeaveCreate(BaseModel):
     reason: str = Field(..., min_length=3)
 
 
-class EssLeaveCreate(BaseModel):
-    leave_type: Literal["TAHUNAN", "SAKIT", "MELAHIRKAN", "KHUSUS"] = "TAHUNAN"
-    start_date: str
-    end_date: str
-    reason: str = Field(..., min_length=3)
-
-
 class LeaveDecision(BaseModel):
     status: Literal["APPROVED", "REJECTED"]
     reviewed_by: str = "HR Manager"
