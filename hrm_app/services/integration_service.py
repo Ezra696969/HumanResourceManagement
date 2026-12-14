@@ -36,60 +36,54 @@ def _build_auth_headers(partner: dict[str, Any], force_refresh: bool = False) ->
         "ngrok-skip-browser-warning": "true",
         "Accept": "application/json",
     }
-    auth_type = partner.get("auth_type", "NONE")
-    if auth_type == "API_KEY":
-        h_name = partner.get("api_key_header") or "X-API-Key"
-        headers[h_name] = partner.get("api_key_value") or ""
+    # Semua panggilan data mitra memakai OAuth2 client_credentials; tidak ada
+    # jalur header API key statis maupun panggilan data tanpa auth.
+    pkey = partner["partner_key"]
+    cached = _OUTBOUND_TOKEN_CACHE.get(pkey)
+    if not force_refresh and cached and cached["exp"] > time.time() + 10:
+        headers["Authorization"] = f"Bearer {cached['token']}"
         return headers
 
-    if auth_type == "OAUTH_BEARER":
-        pkey = partner["partner_key"]
-        cached = _OUTBOUND_TOKEN_CACHE.get(pkey)
-        if not force_refresh and cached and cached["exp"] > time.time() + 10:
-            headers["Authorization"] = f"Bearer {cached['token']}"
-            return headers
-
-        base_url = partner["base_url"].rstrip("/")
-        tok_ep = "/" + partner.get("token_endpoint", "/oauth/token").lstrip("/")
-        token_url = f"{base_url}{tok_ep}"
-        t0 = time.perf_counter()
-        try:
-            resp = requests.post(
-                token_url,
-                json={
-                    "client_id": partner.get("client_id", ""),
-                    "client_secret": partner.get("client_secret", ""),
-                    "grant_type": "client_credentials",
-                },
-
-                headers={"ngrok-skip-browser-warning": "true"},
-                timeout=8,
-            )
-            ms = int((time.perf_counter() - t0) * 1000)
-            if resp.status_code == 200:
-                payload = resp.json()
-                token = payload.get("access_token", "")
-                ttl = int(payload.get("expires_in", 600))
-                _OUTBOUND_TOKEN_CACHE[pkey] = {"token": token, "exp": time.time() + ttl}
-                headers["Authorization"] = f"Bearer {token}"
-                record_integration_log(
-                    "OUTBOUND", pkey, "POST", token_url, 200, ms,
-                    f"Minta token client_id={partner.get('client_id')}",
-                    "Token Bearer diterima", True,
-                )
-            else:
-                record_integration_log(
-                    "OUTBOUND", pkey, "POST", token_url, resp.status_code, ms,
-                    f"Minta token client_id={partner.get('client_id')}",
-                    resp.text[:250], False,
-                )
-        except requests.RequestException as exc:
-            ms = int((time.perf_counter() - t0) * 1000)
+    base_url = partner["base_url"].rstrip("/")
+    tok_ep = "/" + partner.get("token_endpoint", "/oauth/token").lstrip("/")
+    token_url = f"{base_url}{tok_ep}"
+    t0 = time.perf_counter()
+    try:
+        resp = requests.post(
+            token_url,
+            json={
+                "client_id": partner.get("client_id", ""),
+                "client_secret": partner.get("client_secret", ""),
+                "grant_type": "client_credentials",
+            },
+            headers={"ngrok-skip-browser-warning": "true"},
+            timeout=8,
+        )
+        ms = int((time.perf_counter() - t0) * 1000)
+        if resp.status_code == 200:
+            payload = resp.json()
+            token = payload.get("access_token", "")
+            ttl = int(payload.get("expires_in", 600))
+            _OUTBOUND_TOKEN_CACHE[pkey] = {"token": token, "exp": time.time() + ttl}
+            headers["Authorization"] = f"Bearer {token}"
             record_integration_log(
-                "OUTBOUND", pkey, "POST", token_url, 503, ms,
+                "OUTBOUND", pkey, "POST", token_url, 200, ms,
                 f"Minta token client_id={partner.get('client_id')}",
-                f"Koneksi gagal: {exc}", False,
+                "Token Bearer diterima", True,
             )
+        else:
+            record_integration_log(
+                "OUTBOUND", pkey, "POST", token_url, resp.status_code, ms,
+                f"Minta token client_id={partner.get('client_id')}",
+                resp.text[:250], False,
+            )
+    except requests.RequestException as exc:
+        ms = int((time.perf_counter() - t0) * 1000)
+        record_integration_log(
+            "OUTBOUND", pkey, "POST", token_url, 503, ms,
+            f"Minta token client_id={partner.get('client_id')}",
+            f"Koneksi gagal: {exc}", False,
+        )
     return headers
 
 
@@ -127,7 +121,8 @@ def _request_partner_url(
             timeout=10,
         )
         # Retry satu kali jika token kedaluwarsa (401) pada OAUTH_BEARER
-        if resp.status_code == 401 and require_auth and partner.get("auth_type") == "OAUTH_BEARER":
+        if resp.status_code == 401 and require_auth:
+
             headers = _build_auth_headers(partner, force_refresh=True)
             if extra_headers:
                 for k, v in extra_headers.items():

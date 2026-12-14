@@ -181,7 +181,7 @@ class ApprovalCallbackRequest(BaseModel):
 class PartnerConfigUpdate(BaseModel):
     partner_name: Optional[str] = None
     base_url: str
-    auth_type: Literal["OAUTH_BEARER", "API_KEY", "NONE"] = "OAUTH_BEARER"
+    auth_type: Literal["OAUTH_BEARER"] = "OAUTH_BEARER"
     token_endpoint: str = "/oauth/token"
     client_id: str = ""
     client_secret: str = ""

@@ -183,6 +183,25 @@ def test_ngrok_partner_url_update_and_reseed_preserves_custom_url(hrm_client: Te
     )
     assert upd.status_code == 200
 
+    # auth_type selain OAUTH_BEARER (API_KEY/NONE) ditolak (envelope validasi repo: 400)
+    for bad_auth in ("API_KEY", "NONE"):
+        rejected = hrm_client.put(
+            "/api/v1/integration/partners/crm",
+            json={
+                "base_url": crm["base_url"],
+                "auth_type": bad_auth,
+                "token_endpoint": crm["token_endpoint"],
+                "client_id": crm["client_id"],
+                "client_secret": "",
+                "api_key_header": crm["api_key_header"],
+                "api_key_value": "",
+                "endpoints": crm["endpoints"],
+                "field_mapping": crm["field_mapping"],
+                "is_active": True,
+            },
+        )
+        assert rejected.status_code == 400, bad_auth
+
     seed_database(preserve_partners=True, db_path=cfg.HRM_DB_PATH)
     partners_after = hrm_client.get("/api/v1/integration/partners").json()
     crm_after = next(p for p in partners_after if p["partner_key"] == "crm")
