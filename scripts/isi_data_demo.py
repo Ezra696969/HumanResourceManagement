@@ -186,7 +186,7 @@ def main() -> None:
     for system, dcode, title, hc, sal, reason in MANPOWER:
         mr = call("POST", "/api/v1/manpower-requests", json={
             "requester_system": system, "department_id": dept[dcode], "position_title": title,
-            "headcount": hc, "estimated_salary": sal, "period": "2026-12", "reason": reason,
+            "headcount": hc, "estimated_salary": sal, "period": PERIOD, "reason": reason,
         })
         mr_ids.append(int(mr.get("id") or mr.get("manpower_request", {}).get("id")))
     for mr_idx, name, email, phone, skills, stage in APPLICANTS:

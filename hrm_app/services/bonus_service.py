@@ -535,7 +535,6 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
         needed = int(grp["needed"])
         count = int(grp["employee_count"])
         ref = _bonus_reservation_ref(period, mapped_cc)
-        needed_minor = needed * 100  # kontrak: 1 rupiah = 100 minor
         # Hanya field yang ada di kontrak §2.11 (Keuangan menolak field tambahan). Kontrak mewajibkan
         # amount_minor = headcount x estimated_salary_minor, jadi satu cost center diajukan sebagai satu
         # paket (headcount 1). Keuangan mengenali bonus dari awalan BON- dan requester_system.
@@ -545,8 +544,8 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
             "cost_center": mapped_cc,
             "period": period,
             "headcount": 1,
-            "estimated_salary_minor": needed_minor,
-            "amount_minor": needed_minor,
+            "estimated_salary_minor": needed,
+            "amount_minor": needed,
             "currency": "IDR",
             "requester_system": "HRM_BONUS",
             "position_title": f"Bonus karyawan periode {period}",
@@ -580,7 +579,7 @@ def verify_bonus_with_finance(period: str) -> dict[str, Any]:
             "hrm_cost_centers": sorted(grp["hrm_cost_centers"]),
             "employee_count": count,
             "needed_amount": needed,  # rupiah
-            "remaining_amount": int(data_dict.get("remaining_minor", 0) or 0) // 100,  # rupiah
+            "remaining_amount": int(data_dict.get("remaining_minor", 0) or 0),
             "reservation_ref": ref,
             "finance_ref": str(
                 data_dict.get("finance_ref") or data_dict.get("reservation_id")
