@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field
 class TokenRequest(BaseModel):
     client_id: str = Field(..., examples=["kel7_crm"])
     client_secret: str = Field(..., examples=["<client-secret>"])
+    grant_type: str = Field(..., examples=["client_credentials"])
+
+
 
 
 class EmployeeCreate(BaseModel):
@@ -188,7 +191,7 @@ class ApprovalCallbackRequest(BaseModel):
 class PartnerConfigUpdate(BaseModel):
     partner_name: Optional[str] = None
     base_url: str
-    auth_type: Literal["OAUTH_BEARER", "API_KEY", "NONE"] = "OAUTH_BEARER"
+    auth_type: Literal["OAUTH_BEARER"] = "OAUTH_BEARER"
     token_endpoint: str = "/oauth/token"
     client_id: str = ""
     client_secret: str = ""

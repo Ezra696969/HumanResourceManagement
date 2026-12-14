@@ -123,12 +123,15 @@ async def create_oauth_token(request: Request) -> dict[str, Any]:
         if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
             form = await request.form()
             payload = TokenRequest(client_id=str(form.get("client_id") or ""),
-                                   client_secret=str(form.get("client_secret") or ""))
+                                   client_secret=str(form.get("client_secret") or ""),
+                                   grant_type=str(form.get("grant_type")) if form.get("grant_type") is not None else None)
         else:
             payload = TokenRequest(**await request.json())
     except Exception:
-        payload = TokenRequest(client_id="", client_secret="")
-    return issue_access_token(payload.client_id, payload.client_secret)
+        payload = TokenRequest(client_id="", client_secret="", grant_type="")
+
+    return issue_access_token(payload.client_id, payload.client_secret, payload.grant_type)
+
 
 
 # ==============================================================================

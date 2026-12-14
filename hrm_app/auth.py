@@ -13,11 +13,9 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from hrm_app.config import TOKEN_TTL_SECONDS
 from hrm_app.database import db_session
 
-# Penyimpanan token aktif di memori server
-ACTIVE_TOKENS: dict[str, dict[str, Any]] = {}
-
-# Sesi UI operator. Disimpan di memori seperti ACTIVE_TOKENS: cukup untuk satu
-# proses demo, dan hilang saat server restart (pengguna tinggal login ulang).
+# Sesi UI operator disimpan di memori: cukup untuk satu proses demo, dan
+# hilang saat server restart (pengguna tinggal login ulang). Sesi browser ini
+# terpisah dari token mitra yang kini persisten di tabel access_tokens.
 ACTIVE_SESSIONS: dict[str, dict[str, Any]] = {}
 SESSION_COOKIE = "hrm_session"
 SESSION_TTL_SECONDS = 8 * 60 * 60
@@ -79,9 +77,15 @@ def verify_secret(secret: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
-def issue_access_token(client_id: str, client_secret: str) -> dict[str, Any]:
+def issue_access_token(client_id: str, client_secret: str, grant_type: str | None = None) -> dict[str, Any]:
     """Memvalidasi client_id & client_secret pada tabel api_clients dan menerbitkan Bearer token.
     Kolom client_secret menyimpan hash scrypt; plaintext hanya dikirim sekali saat client dibuat."""
+    if grant_type != "client_credentials":
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="grant_type harus 'client_credentials'",
+        )
     with db_session() as conn:
         row = conn.execute(
             "SELECT client_id, client_secret, partner_name, allowed_scopes, is_active "
@@ -110,12 +114,13 @@ def issue_access_token(client_id: str, client_secret: str) -> dict[str, Any]:
         )
 
     token = secrets.token_urlsafe(32)
-    ACTIVE_TOKENS[token] = {
-        "client_id": row["client_id"],
-        "partner_name": row["partner_name"],
-        "scopes": row["allowed_scopes"],
-        "exp": time.time() + TOKEN_TTL_SECONDS,
-    }
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = time.time() + TOKEN_TTL_SECONDS
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO access_tokens (token_hash, client_id, expires_at) VALUES (?, ?, ?)",
+            (token_hash, row["client_id"], expires_at),
+        )
     record_integration_log(
         "INBOUND", row["client_id"], "POST", "/oauth/token",
         200, 1, f"client_id={client_id}", "Token Bearer berhasil diterbitkan", True,
@@ -124,6 +129,7 @@ def issue_access_token(client_id: str, client_secret: str) -> dict[str, Any]:
         "access_token": token,
         "token_type": "Bearer",
         "expires_in": TOKEN_TTL_SECONDS,
+        "scope": row["allowed_scopes"],
         "client_id": row["client_id"],
     }
 
@@ -145,10 +151,20 @@ def verify_bearer_token(request: Request) -> dict[str, Any]:
         )
 
     raw_token = auth_header[len("Bearer "):].strip()
-    token_info = ACTIVE_TOKENS.get(raw_token)
-    if not token_info or token_info["exp"] < time.time():
-        if raw_token in ACTIVE_TOKENS:
-            ACTIVE_TOKENS.pop(raw_token, None)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    with db_session() as conn:
+        row = conn.execute(
+            """
+            SELECT t.client_id, t.expires_at, c.partner_name, c.allowed_scopes, c.is_active
+            FROM access_tokens t JOIN api_clients c ON c.client_id = t.client_id
+            WHERE t.token_hash = ?
+            """,
+            (token_hash,),
+        ).fetchone()
+        if row and (row["expires_at"] < time.time() or not row["is_active"]):
+            conn.execute("DELETE FROM access_tokens WHERE token_hash = ?", (token_hash,))
+            row = None
+    if not row:
         record_integration_log(
             "INBOUND", "unknown_token", method, path, 401, 0,
             "Bearer token ditolak", "Token tidak valid atau kedaluwarsa", False,
@@ -158,7 +174,12 @@ def verify_bearer_token(request: Request) -> dict[str, Any]:
             detail="Token tidak valid atau kedaluwarsa",
         )
 
-    return token_info
+    return {
+        "client_id": row["client_id"],
+        "partner_name": row["partner_name"],
+        "scopes": row["allowed_scopes"],
+        "exp": row["expires_at"],
+    }
 
 
 def get_current_partner(token_info: dict[str, Any] = Depends(verify_bearer_token)) -> dict[str, Any]:

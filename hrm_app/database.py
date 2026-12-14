@@ -248,6 +248,12 @@ CREATE TABLE IF NOT EXISTS api_clients (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS access_tokens (
+    token_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES api_clients(client_id) ON DELETE CASCADE,
+    expires_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL,
