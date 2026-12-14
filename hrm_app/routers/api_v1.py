@@ -615,7 +615,7 @@ def external_approval_callback(
                 )
                 raise HTTPException(status_code=404, detail=f"Batch payroll {ref} tidak ditemukan")
 
-        if kind == "BUDGET_RESERVATION" or (not note_text and ref):
+        elif kind == "BUDGET_RESERVATION" or (not note_text and ref):
             mr = conn.execute("SELECT * FROM manpower_requests WHERE request_code = ?", (ref,)).fetchone()
             if not mr:
                 record_integration_log(

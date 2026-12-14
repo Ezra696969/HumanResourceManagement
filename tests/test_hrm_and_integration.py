@@ -1262,7 +1262,7 @@ def _approve_bonus_via_callback(client: TestClient, period: str) -> dict:
         resp = client.post(
             f"/api/v1/external/approvals/{cc.get('approval_id') or idx}",
             headers={"Authorization": f"Bearer {tok}", "Idempotency-Key": f"approval:{cc['reservation_ref']}:APPROVED"},
-            json={"kind": "BONUS_RESERVATION", "reference": cc["reservation_ref"], "status": "APPROVED",
+            json={"kind": "BUDGET_RESERVATION", "reference": cc["reservation_ref"], "status": "APPROVED",
                   "decided_by": "Finance Manager"},
         )
         assert resp.status_code == 200, resp.text
