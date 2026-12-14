@@ -124,6 +124,10 @@ def page_employees(request: Request):
 @web_router.get("/employees/{employee_id}/report", response_class=HTMLResponse)
 def page_employee_report(request: Request, employee_id: int, period: str = DEFAULT_PERIOD):
     """Laporan kinerja bulanan satu karyawan, siap dicetak atau disimpan sebagai PDF."""
+    # Berisi catatan disipliner dan komisi, jadi akun karyawan (ESS) tidak boleh membukanya.
+    denied = _check_page_role(request, "HR_MANAGER", "HR_ADMIN")
+    if denied:
+        return denied
     if not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", period):
         raise HTTPException(status_code=400, detail="Periode harus berformat YYYY-MM.")
     report = build_employee_report(employee_id, period)

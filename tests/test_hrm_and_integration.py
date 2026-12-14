@@ -201,9 +201,26 @@ def test_employee_monthly_report_follows_role(hrm_client: TestClient):
     assert "Payroll yang disiapkan" in page("EMP-008")
     assert "Belum ada catatan absensi pada Januari 2026." in page("EMP-003", "2026-01")
 
+    # Cuti yang diputuskan lewat akun HR Manager ikut terhitung di laporan manajer HR.
+    leave = hrm_client.post("/api/v1/leaves", json={
+        "employee_id": emps["EMP-007"]["id"], "leave_type": "TAHUNAN", "start_date": "2026-11-19",
+        "end_date": "2026-11-19", "reason": "Uji laporan",
+    }).json()
+    before = int(re.search(r">(\d+) pengajuan<", page("EMP-001")).group(1))
+    assert hrm_client.patch(f"/api/v1/leaves/{leave['id']}", json={"status": "APPROVED"}).status_code == 200
+    assert int(re.search(r">(\d+) pengajuan<", page("EMP-001")).group(1)) == before + 1
+
     emp_id = emps["EMP-003"]["id"]
     assert hrm_client.get("/employees/99999/report").status_code == 404
     assert hrm_client.get(f"/employees/{emp_id}/report?period=2026-13").status_code == 400
+    # HR Admin boleh membuka laporan; akun karyawan tidak, termasuk laporan orang lain.
+    for username, password, expected in (("hrstaff", "hrstaff123", 200), ("karyawan", "karyawan123", 403)):
+        hrm_client.get("/logout")
+        hrm_client.post("/login", data={"username": username, "password": password})
+        resp = hrm_client.get(f"/employees/{emp_id}/report")
+        assert resp.status_code == expected, username
+        assert ("Catatan atasan" in resp.text) == (expected == 200)
+
     hrm_client.get("/logout")
     resp = hrm_client.get(f"/employees/{emp_id}/report", follow_redirects=False)
     assert resp.status_code == 303 and "/login" in resp.headers["location"]
