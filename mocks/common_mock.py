@@ -22,7 +22,8 @@ def get_root_prefix(request: Request) -> str:
 class MockTokenReq(BaseModel):
     client_id: str
     client_secret: str
-    grant_type: str | None = None
+    grant_type: str
+
 
 
 
@@ -50,7 +51,8 @@ def create_mock_app(
 
     @app.post("/oauth/token")
     def oauth_token(payload: MockTokenReq):
-        if payload.grant_type is not None and payload.grant_type != "client_credentials":
+        if payload.grant_type != "client_credentials":
+
             raise HTTPException(status_code=400, detail="grant_type harus 'client_credentials'")
         if payload.client_id != expected_client_id or payload.client_secret != expected_client_secret:
 

@@ -119,7 +119,8 @@ async def create_oauth_token(request: Request) -> dict[str, Any]:
         else:
             payload = TokenRequest(**await request.json())
     except Exception:
-        payload = TokenRequest(client_id="", client_secret="")
+        payload = TokenRequest(client_id="", client_secret="", grant_type="")
+
     return issue_access_token(payload.client_id, payload.client_secret, payload.grant_type)
 
 

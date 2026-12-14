@@ -79,7 +79,8 @@ def verify_secret(secret: str, stored: str) -> bool:
 def issue_access_token(client_id: str, client_secret: str, grant_type: str | None = None) -> dict[str, Any]:
     """Memvalidasi client_id & client_secret pada tabel api_clients dan menerbitkan Bearer token.
     Kolom client_secret menyimpan hash scrypt; plaintext hanya dikirim sekali saat client dibuat."""
-    if grant_type is not None and grant_type != "client_credentials":
+    if grant_type != "client_credentials":
+
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="grant_type harus 'client_credentials'",

@@ -200,6 +200,14 @@ def test_inbound_oauth_and_external_endpoints(hrm_client: TestClient):
     bad_tok = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "salah"})
     assert bad_tok.status_code == 401
 
+    # grant_type wajib client_credentials: salah/kosong/tidak dikirim -> 400
+    wrong_grant = hrm_client.post("/oauth/token", json={"grant_type": "password", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
+    assert wrong_grant.status_code == 400
+    empty_grant = hrm_client.post("/oauth/token", json={"grant_type": "", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
+    assert empty_grant.status_code == 400
+    missing_grant = hrm_client.post("/oauth/token", json={"client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
+    assert missing_grant.status_code == 400
+
     # Token valid -> 200
     tok_resp = hrm_client.post("/oauth/token", json={"grant_type": "client_credentials", "client_id": "kel7_crm", "client_secret": "secret-kel7-crm"})
     assert tok_resp.status_code == 200
